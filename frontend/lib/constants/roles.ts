@@ -11,6 +11,13 @@ export const LOT_CONTROL_ROLES = ["SUPER_ADMIN", "ADMIN", "AUCTIONEER"]
 export const canControlLots = (role: string | null | undefined) =>
     !!role && LOT_CONTROL_ROLES.includes(role)
 
+// roles that use the Phone Bidding Console: put a phone bidder on their line per lot and bid for them
+// (mirrors PHONE_CONSOLE_ROLES in backend/src/routes/bidding.routes.js)
+export const PHONE_CONSOLE_ROLES = ["SUPER_ADMIN", "OPERATIONS"]
+
+export const canUsePhoneConsole = (role: string | null | undefined) =>
+    !!role && PHONE_CONSOLE_ROLES.includes(role)
+
 // must match changeRoleSchema in backend/src/validations/role.validation.js
 export const ALL_ROLES = ["SUPER_ADMIN", "ADMIN", "OPERATIONS", "AUCTIONEER", "BIDDER", "USER"] as const
 

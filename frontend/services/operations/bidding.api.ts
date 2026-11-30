@@ -8,8 +8,11 @@ import type {
     BidResult,
     ExecuteProxiesResult,
     HammerResult,
+    BidderRef,
     LotCallout,
     MyLotStanding,
+    PhoneConsole,
+    PhoneConsoleLot,
 } from "@/lib/types/bidding.types"
 
 const {
@@ -21,6 +24,10 @@ const {
     FLOOR_BID_API,
     EXECUTE_PROXIES_API,
     LOT_CALLOUT_API,
+    PHONE_CONSOLE_API,
+    PHONE_CONSOLE_LOT_API,
+    PHONE_LINE_API,
+    PHONE_BID_API,
 } = biddingEndPoints
 const { HAMMER_LOT_API } = auctionEndPoints
 
@@ -112,6 +119,42 @@ export async function sendLotCallout(lotUuid: string, message: string, token: st
         header: authHeader(token),
     })
     return response.data.data
+}
+
+// phone console: the sale's lots and the phone bidder on your line for each
+export async function getPhoneConsole(auctionUuid: string, token: string | null): Promise<PhoneConsole> {
+    const response = await apiConnector({ method: "GET", url: PHONE_CONSOLE_API(auctionUuid), header: authHeader(token) })
+    return response.data.data
+}
+
+// phone console: one lot — position, bids and its phone bidders
+export async function getPhoneConsoleLot(lotUuid: string, token: string | null): Promise<PhoneConsoleLot> {
+    const response = await apiConnector({ method: "GET", url: PHONE_CONSOLE_LOT_API(lotUuid), header: authHeader(token) })
+    return response.data.data
+}
+
+// phone console: put a phone bidder on your line for the lot (one at a time)
+export async function assignPhoneBidder(
+    lotUuid: string,
+    bidderUuid: string,
+    token: string | null
+): Promise<{ message: string; data: { lotUuid: string; bidder: BidderRef } }> {
+    const response = await apiConnector({ method: "PUT", url: PHONE_LINE_API(lotUuid), body: { bidderUuid }, header: authHeader(token) })
+    return { message: response.data.message, data: response.data.data }
+}
+
+// phone console: free your line for the lot
+export async function releasePhoneBidder(lotUuid: string, token: string | null): Promise<{ message: string }> {
+    const response = await apiConnector({ method: "DELETE", url: PHONE_LINE_API(lotUuid), header: authHeader(token) })
+    return { message: response.data.message }
+}
+
+// phone console: a bid for the phone bidder on your line
+export async function placePhoneBid(lotUuid: string, amount: number, token: string | null): Promise<{ message: string; data: BidResult }> {
+    const response = await timedBid(() =>
+        apiConnector({ method: "POST", url: PHONE_BID_API(lotUuid), body: { amount }, header: authHeader(token) })
+    )
+    return { message: response.data.message, data: response.data.data }
 }
 
 // console: sell the live lot to its leader — bidCount is what the auctioneer saw, so a later bid stops it

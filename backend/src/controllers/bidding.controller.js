@@ -1,9 +1,14 @@
 import { ZodError } from "zod";
 
 import {
+    assignPhoneBidderService,
     executeProxiesService,
     getAuctionActivityService,
     getAuctionConsoleService,
+    getPhoneConsoleLotService,
+    getPhoneConsoleService,
+    placePhoneBidService,
+    releasePhoneBidderService,
     getLotProxyBiddersService,
     getMyLotStandingService,
     getStaffProxyOptionsService,
@@ -14,7 +19,15 @@ import {
     setProxyBidService,
 } from "../services/bidding.services.js";
 import { auctionUuidParamSchema, lotUuidParamSchema } from "../validations/auction.validation.js";
-import { bidderUuidParamSchema, lotCalloutSchema, placeBidSchema, placeFloorBidSchema, setProxyBidSchema } from "../validations/bidding.validation.js";
+import {
+    bidderUuidParamSchema,
+    lotCalloutSchema,
+    phoneAssignmentSchema,
+    placeBidSchema,
+    placeFloorBidSchema,
+    placePhoneBidSchema,
+    setProxyBidSchema,
+} from "../validations/bidding.validation.js";
 import { getClientIp } from "../utils/clientIp.js";
 
 const handleError = (res, error, label, fallback) => {
@@ -172,6 +185,67 @@ export const placeFloorBid = async (req, res) => {
         return res.status(201).json({ success: true, message, data });
     } catch (error) {
         return handleError(res, error, "Place floor bid", "Failed to place the floor bid");
+    }
+};
+
+// -----------------------------------------------------------------
+// PHONE BIDDING CONSOLE (operations / super admin)
+// GET    /api/bidding/auctions/:auctionUuid/phone-console   the sale's lots + who's on my line for each
+// GET    /api/bidding/lots/:lotUuid/phone-console           one lot: position, bids, phone bidders
+// PUT    /api/bidding/lots/:lotUuid/phone-line              { bidderUuid } — put a phone bidder on my line
+// DELETE /api/bidding/lots/:lotUuid/phone-line              free my line
+// POST   /api/bidding/lots/:lotUuid/phone-bids              { amount } — bid for the bidder on my line
+// -----------------------------------------------------------------
+
+export const getPhoneConsole = async (req, res) => {
+    try {
+        const { auctionUuid } = auctionUuidParamSchema.parse(req.params);
+        const data = await getPhoneConsoleService({ auctionUuid, operatorId: req.user?.userId });
+        return res.status(200).json({ success: true, message: "Phone console fetched successfully", data });
+    } catch (error) {
+        return handleError(res, error, "Get phone console", "Failed to load the phone bidding console");
+    }
+};
+
+export const getPhoneConsoleLot = async (req, res) => {
+    try {
+        const { lotUuid } = lotUuidParamSchema.parse(req.params);
+        const data = await getPhoneConsoleLotService({ lotUuid, operatorId: req.user?.userId });
+        return res.status(200).json({ success: true, message: "Lot fetched successfully", data });
+    } catch (error) {
+        return handleError(res, error, "Get phone console lot", "Failed to load the lot");
+    }
+};
+
+export const assignPhoneBidder = async (req, res) => {
+    try {
+        const { lotUuid } = lotUuidParamSchema.parse(req.params);
+        const { bidderUuid } = phoneAssignmentSchema.parse(req.body ?? {});
+        const { message, data } = await assignPhoneBidderService({ lotUuid, bidderUuid, operatorId: req.user?.userId });
+        return res.status(200).json({ success: true, message, data });
+    } catch (error) {
+        return handleError(res, error, "Assign phone bidder", "Failed to assign the phone bidder");
+    }
+};
+
+export const releasePhoneBidder = async (req, res) => {
+    try {
+        const { lotUuid } = lotUuidParamSchema.parse(req.params);
+        const { message, data } = await releasePhoneBidderService({ lotUuid, operatorId: req.user?.userId });
+        return res.status(200).json({ success: true, message, data });
+    } catch (error) {
+        return handleError(res, error, "Release phone bidder", "Failed to free the phone line");
+    }
+};
+
+export const placePhoneBid = async (req, res) => {
+    try {
+        const { lotUuid } = lotUuidParamSchema.parse(req.params);
+        const { amount } = placePhoneBidSchema.parse(req.body ?? {});
+        const { message, data } = await placePhoneBidService({ lotUuid, operatorId: req.user?.userId, amount, ...clientInfo(req) });
+        return res.status(201).json({ success: true, message, data });
+    } catch (error) {
+        return handleError(res, error, "Place phone bid", "Failed to place the phone bid");
     }
 };
 

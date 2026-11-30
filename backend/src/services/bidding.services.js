@@ -1533,6 +1533,311 @@ export const getAuctionConsoleService = async ({ auctionUuid }) => {
 };
 
 // =====================================================================
+// PHONE BIDDING CONSOLE (operations)
+// An operations account (or super admin) is on the phone with one phone
+// bidder per lot: they pick a lot, put a phone bidder on their line for it
+// (lot_phone_assignments) and place bids only for that bidder. No hammer,
+// no callouts. A phone bidder is on one line per lot; the next lot can have
+// a different bidder or the same one. Bids go in as FLOOR bids.
+// =====================================================================
+
+/** Lots a phone bidder can be put on a line for: not yet offered, live, or up for a re-offer */
+const PHONE_LINE_LOT_STATUSES = ["DRAFT", "SCHEDULED", "ACTIVE", "UNSOLD"];
+
+const PERSON_NAME_SELECT = { uuid: true, username: true, profile: { select: { displayName: true, firstName: true, lastName: true } } };
+
+/** Verified bidders on the lot who are marked "Phone bidder", with their paddle in the sale */
+const phoneBidderRows = (itemId, auctionId) =>
+    prisma.lotBidder.findMany({
+        where: {
+            itemId,
+            ...ELIGIBLE_LOT_BIDDER_WHERE,
+            user: { ...ELIGIBLE_LOT_BIDDER_WHERE.user, phoneBidderAt: { not: null } },
+        },
+        select: {
+            phoneInterestAt: true,
+            user: {
+                select: {
+                    id: true,
+                    ...PERSON_NAME_SELECT,
+                    auctionParticipations: { where: { auctionId }, select: { paddleNumber: true } },
+                },
+            },
+        },
+    });
+
+const paddleIn = (user) => user?.auctionParticipations?.[0]?.paddleNumber ?? null;
+
+/** The sale's lots, with the phone bidder on the caller's line for each */
+export const getPhoneConsoleService = async ({ auctionUuid, operatorId }) => {
+    const auction = await prisma.auction.findUnique({
+        where: { uuid: auctionUuid },
+        select: {
+            id: true,
+            uuid: true,
+            title: true,
+            status: true,
+            deletedAt: true,
+            currency: { select: { code: true, symbol: true } },
+            items: {
+                orderBy: { itemNumber: "asc" },
+                select: { id: true, uuid: true, itemNumber: true, title: true, artistName: true, status: true },
+            },
+        },
+    });
+    if (!auction || auction.deletedAt) throw httpError("Auction not found", 404);
+
+    const lines = await prisma.lotPhoneAssignment.findMany({
+        where: { operatorId: BigInt(operatorId), item: { auctionId: auction.id } },
+        select: {
+            itemId: true,
+            bidder: { select: { ...PERSON_NAME_SELECT, auctionParticipations: { where: { auctionId: auction.id }, select: { paddleNumber: true } } } },
+        },
+    });
+    const lineOf = new Map(lines.map((line) => [line.itemId.toString(), line.bidder]));
+
+    return serializeBigInt({
+        auction: {
+            uuid: auction.uuid,
+            title: auction.title,
+            status: auction.status,
+            currency: auction.currency,
+            lotCount: auction.items.length,
+            closedLots: auction.items.filter((lot) => CLOSED_LOT_STATUSES.includes(lot.status)).length,
+        },
+        liveLotUuid: auction.items.find((lot) => lot.status === "ACTIVE")?.uuid ?? null,
+        lots: auction.items.map(({ id, ...lot }) => {
+            const bidder = lineOf.get(id.toString());
+            return {
+                ...lot,
+                canAssign: PHONE_LINE_LOT_STATUSES.includes(lot.status),
+                myBidder: bidder ? { uuid: bidder.uuid, paddle: paddleIn(bidder), name: displayName(bidder) } : null,
+            };
+        }),
+    });
+};
+
+/** One lot for the phone console: where the bidding stands, its bids, and its phone bidders (who's on which line) */
+export const getPhoneConsoleLotService = async ({ lotUuid, operatorId }) => {
+    const lot = await prisma.auctionItem.findUnique({
+        where: { uuid: lotUuid },
+        select: {
+            id: true,
+            uuid: true,
+            itemNumber: true,
+            title: true,
+            artistName: true,
+            medium: true,
+            yearCreated: true,
+            status: true,
+            startingPrice: true,
+            reservePrice: true,
+            estimateLow: true,
+            estimateHigh: true,
+            currency: { select: { code: true, symbol: true } },
+            category: { select: { name: true } },
+            images: {
+                where: { mediaType: "IMAGE" },
+                orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+                take: 1,
+                select: { url: true },
+            },
+            auction: {
+                select: {
+                    id: true,
+                    uuid: true,
+                    status: true,
+                    deletedAt: true,
+                    currency: { select: { code: true, symbol: true } },
+                    category: { select: { name: true } },
+                },
+            },
+        },
+    });
+    if (!lot || lot.auction.deletedAt) throw httpError("Lot not found", 404);
+    const { auction } = lot;
+
+    const live = lot.status === "ACTIVE";
+    const state = live && BIDDING_AUCTION_STATUSES.includes(auction.status) ? await ensureLotState(lotUuid) : await readLotState(lotUuid);
+    const [rawBids, rawProxies] = state
+        ? await Promise.all([redis.lrange(bidKeys.bids(lotUuid), -CONSOLE_LADDER, -1), redis.hgetall(bidKeys.proxies(lotUuid))])
+        : [[], {}];
+    const ladder = rawBids.map((raw) => JSON.parse(raw)).reverse(); // newest first
+    const proxyMaxes = Object.values(rawProxies).map((raw) => Number(JSON.parse(raw).max));
+
+    let position = null;
+    let leaderId = null;
+    if (live && state) {
+        const view = liveView(lotUuid, state);
+        leaderId = view.leaderId;
+        position = {
+            currentBid: view.currentBid,
+            bidCount: view.bidCount,
+            nextBid: view.nextBid,
+            bidOptions: auction.status === "LIVE" ? bidOptions(view.nextBid, JSON.parse(state.rules || "[]")).map(String) : [],
+        };
+    }
+
+    const bidders = await biddersById(auction.uuid, auction.id, [leaderId, ...ladder.map((bid) => bid.u)]);
+    const reserve = lot.reservePrice === null ? null : Number(lot.reservePrice);
+    const top = ladder[0];
+
+    const [rows, lines] = await Promise.all([
+        phoneBidderRows(lot.id, auction.id),
+        prisma.lotPhoneAssignment.findMany({
+            where: { itemId: lot.id },
+            select: { operatorId: true, bidderId: true, operator: { select: PERSON_NAME_SELECT } },
+        }),
+    ]);
+    const me = String(operatorId);
+    const lineOf = new Map(lines.map((line) => [line.bidderId.toString(), line]));
+    const myLine = lines.find((line) => line.operatorId.toString() === me) ?? null;
+
+    // the caller's bidder first, then those interested in the lot, then by paddle
+    const phoneBidders = rows
+        .map(({ user, phoneInterestAt }) => {
+            const line = lineOf.get(user.id.toString());
+            const raw = rawProxies[user.id.toString()];
+            return {
+                uuid: user.uuid,
+                paddle: paddleIn(user),
+                name: displayName(user),
+                phoneInterest: phoneInterestAt !== null,
+                proxyMax: raw ? String(JSON.parse(raw).max) : null,
+                line: line ? { mine: line.operatorId.toString() === me, operator: displayName(line.operator) } : null,
+                mine: Boolean(myLine && myLine.bidderId === user.id),
+            };
+        })
+        .filter((bidder) => bidder.paddle)
+        .sort((a, b) => Number(b.mine) - Number(a.mine) || Number(b.phoneInterest) - Number(a.phoneInterest) || byPaddle(a, b));
+    const mine = phoneBidders.find((bidder) => bidder.mine) ?? null;
+
+    const { images, category, id, auction: _auction, ...lotFields } = lot; // eslint-disable-line no-unused-vars
+    return serializeBigInt({
+        lot: {
+            ...lotFields,
+            category: category?.name ?? auction.category?.name ?? null,
+            imageUrl: images[0]?.url ?? null,
+            currency: lot.currency ?? auction.currency,
+        },
+        auctionStatus: auction.status,
+        canAssign: PHONE_LINE_LOT_STATUSES.includes(lot.status),
+        position: position && {
+            ...position,
+            reserveMet: position.currentBid !== null && (reserve === null || Number(position.currentBid) >= reserve),
+            leader:
+                leaderId && top
+                    ? { ...(bidders.get(String(leaderId)) ?? { uuid: null, paddle: null, name: null }), source: toPublicBid(lotUuid, top).source }
+                    : null,
+        },
+        bids: ladder.map((bid) => ({ ...toPublicBid(lotUuid, bid), bidder: bidders.get(String(bid.u)) ?? null })),
+        proxyBook: { count: proxyMaxes.length, topMax: proxyMaxes.length ? String(Math.max(...proxyMaxes)) : null },
+        phoneBidders: phoneBidders.map(({ mine: _mine, ...bidder }) => bidder), // eslint-disable-line no-unused-vars
+        myBidder: mine ? { uuid: mine.uuid, paddle: mine.paddle, name: mine.name } : null,
+    });
+};
+
+const phoneLineLot = async (lotUuid) => {
+    const lot = await prisma.auctionItem.findUnique({
+        where: { uuid: lotUuid },
+        select: { id: true, itemNumber: true, status: true, auctionId: true, auction: { select: { deletedAt: true } } },
+    });
+    if (!lot || lot.auction.deletedAt) throw httpError("Lot not found", 404);
+    return lot;
+};
+
+/** Put a phone bidder on the caller's line for a lot (replaces whoever was on it) */
+export const assignPhoneBidderService = async ({ lotUuid, bidderUuid, operatorId }) => {
+    const lot = await phoneLineLot(lotUuid);
+    if (!PHONE_LINE_LOT_STATUSES.includes(lot.status)) {
+        throw httpError(`Lot #${lot.itemNumber} is ${lot.status.toLowerCase()} — phone bidders can't be assigned to it`, 409);
+    }
+
+    const row = (await phoneBidderRows(lot.id, lot.auctionId)).find(({ user }) => user.uuid === bidderUuid);
+    if (!row) throw httpError(`That bidder isn't a verified phone bidder on Lot #${lot.itemNumber}`, 404);
+    const paddle = paddleIn(row.user);
+    if (!paddle) throw httpError("That bidder has no paddle in this auction", 409);
+
+    const taken = await prisma.lotPhoneAssignment.findUnique({
+        where: { itemId_bidderId: { itemId: lot.id, bidderId: row.user.id } },
+        select: { operatorId: true, operator: { select: PERSON_NAME_SELECT } },
+    });
+    if (taken && taken.operatorId !== BigInt(operatorId)) {
+        throw httpError(`Paddle #${paddle} is already on ${displayName(taken.operator) ?? "another"}'s line for Lot #${lot.itemNumber}`, 409);
+    }
+
+    try {
+        await prisma.lotPhoneAssignment.upsert({
+            where: { itemId_operatorId: { itemId: lot.id, operatorId: BigInt(operatorId) } },
+            create: { itemId: lot.id, operatorId: BigInt(operatorId), bidderId: row.user.id },
+            update: { bidderId: row.user.id },
+        });
+    } catch (error) {
+        // someone else took the bidder between the check and the write
+        if (error?.code === "P2002") throw httpError(`Paddle #${paddle} was just put on another line for Lot #${lot.itemNumber}`, 409);
+        throw error;
+    }
+
+    const bidder = { uuid: row.user.uuid, paddle, name: displayName(row.user) };
+    return { message: `Paddle #${paddle} is on your line for Lot #${lot.itemNumber}`, data: { lotUuid, bidder } };
+};
+
+/** Take the phone bidder off the caller's line for a lot */
+export const releasePhoneBidderService = async ({ lotUuid, operatorId }) => {
+    const lot = await phoneLineLot(lotUuid);
+    const { count } = await prisma.lotPhoneAssignment.deleteMany({ where: { itemId: lot.id, operatorId: BigInt(operatorId) } });
+    return { message: count ? `Your line for Lot #${lot.itemNumber} is free` : `No phone bidder was on your line for Lot #${lot.itemNumber}`, data: { lotUuid } };
+};
+
+/** A bid for the phone bidder on the caller's line for the live lot */
+export const placePhoneBidService = async ({ lotUuid, operatorId, amount, ip, userAgent }) => {
+    // the engine refuses a lot that isn't live
+    const lot = await ensureLotState(lotUuid);
+
+    const line =await prisma.lotPhoneAssignment.findUnique({
+        where: { itemId_operatorId: { itemId: BigInt(lot.lotId), operatorId: BigInt(operatorId) } },
+        select: {
+            bidder: {
+                select: {
+                    id: true,
+                    phoneBidderAt: true,
+                    auctionParticipations: { where: { auctionId: BigInt(lot.auctionId) }, select: { paddleNumber: true } },
+                },
+            },
+        },
+    });
+    if (!line) throw httpError(`Assign a phone bidder to Lot #${lot.itemNumber} before bidding`, 409);
+
+    const userId = line.bidder.id.toString();
+    const paddle = `#${paddleIn(line.bidder) ?? "?"}`;
+    if (!line.bidder.phoneBidderAt) throw httpError(`Paddle ${paddle} is no longer a phone bidder`, 403);
+    await checkRate(`phone:${operatorId}`);
+    if (!(await isVerifiedBidder(lotUuid, lot.lotId, userId))) {
+        throw httpError(`Paddle ${paddle} isn't verified to bid on Lot #${lot.itemNumber}`, 403);
+    }
+    await assertWithinBiddingLimit({ userId, amount, currencyCode: lot.currencyCode, who: `Paddle ${paddle}` });
+
+    const { result } = await settleBid({
+        mode: "FLOOR",
+        lot,
+        lotUuid,
+        userId,
+        amount,
+        ip,
+        userAgent,
+        errors: { ...ENGINE_ERRORS, ALREADY_LEADING: () => [`Paddle ${paddle} is already the highest bidder`, 409] },
+    });
+    const money = (value) => formatMoney(value, lot.currencyCode);
+
+    return {
+        message: result.leading
+            ? `Phone bid of ${money(amount)} for paddle ${paddle} is the highest bid`
+            : `Phone bid of ${money(amount)} for paddle ${paddle} was topped by a proxy bid — the bid is now ${money(result.currentBid)}`,
+        data: result,
+    };
+};
+
+// =====================================================================
 // DASHBOARD HOME (every running sale at a glance — Redis only)
 // =====================================================================
 

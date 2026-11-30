@@ -23,6 +23,7 @@ import {
   LayoutDashboard,
   MonitorPlay,
   Palette,
+  Phone,
   Settings,
   ShoppingBag,
   Truck,
@@ -261,6 +262,8 @@ const data = {
       // also highlighted on a sale's console opened from the bidding floors
       activeOn: /^\/dashboard\/auctions\/live-auctions\/[^/]+/,
     },
+    // operations bid for phone bidders here (super admin and operations only)
+    { title: "Phone Console", url: "/dashboard/phone-console", icon: <Phone /> },
     {
       title: "Manage Bidders",
       url: "/dashboard/auctions/manage-bidders",
