@@ -84,10 +84,12 @@ interface ProxyBookProps {
     code: string;
     /** the console's refetch counter — reloads the list with it */
     reload: number;
+    /** the line under the title (defaults to the auctioneer's wording) */
+    hint?: string;
 }
 
 // The auctioneer's book of proxy (maximum) bids on the lot: who, how high, and who's still in
-export default function ProxyBook({ token, lotUuid, itemNumber, live, startingPrice, position, code, reload }: ProxyBookProps) {
+export default function ProxyBook({ token, lotUuid, itemNumber, live, startingPrice, position, code, reload, hint }: ProxyBookProps) {
     const key = `${lotUuid}|${reload}`;
     const [state, setState] = useState<{ key: string; lotUuid: string; data: LotProxies | null; failed: boolean } | null>(null);
 
@@ -121,7 +123,7 @@ export default function ProxyBook({ token, lotUuid, itemNumber, live, startingPr
                         Proxy Bids · Lot #{itemNumber}
                     </p>
                     <p className="text-[10px] text-[#777777]">
-                        {live ? "Placed when you click Sell — the highest takes the lot" : "Next up — placed when that lot is hammered"}
+                        {hint ?? (live ? "Placed when you click Sell — the highest takes the lot" : "Next up — placed when that lot is hammered")}
                     </p>
                 </div>
                 {inPlay.length > 0 && (

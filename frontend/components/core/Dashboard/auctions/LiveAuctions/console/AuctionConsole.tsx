@@ -510,7 +510,7 @@ const ConsoleFrame = ({
     </div>
 );
 
-const LotCard = ({ lot }: { lot: ConsoleLot }) => {
+export const LotCard = ({ lot }: { lot: ConsoleLot }) => {
     const code = lot.currency.code;
     const estimate =
         lot.estimateLow || lot.estimateHigh
@@ -566,7 +566,7 @@ const LotCard = ({ lot }: { lot: ConsoleLot }) => {
     );
 };
 
-const CurrentAsk = ({ position, code }: { position: ConsolePosition; code: string }) => {
+export const CurrentAsk = ({ position, code }: { position: ConsolePosition; code: string }) => {
     const leader = position.leader;
     const hasBid = position.currentBid !== null;
 
@@ -599,7 +599,7 @@ const CurrentAsk = ({ position, code }: { position: ConsolePosition; code: strin
     );
 };
 
-const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: string; connected: boolean }) => (
+export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: string; connected: boolean }) => (
     <aside className="flex min-h-80 flex-1 flex-col rounded-[8px] bg-[#F4F4F4] p-3 lg:min-h-32">
         <div className="flex items-center justify-between px-1 pb-3">
             <p className="text-[13px] font-semibold text-[#414141]">Real-Time Bidding Log</p>

@@ -324,6 +324,24 @@ const ROUTES = [
         target: AUCTION,
         view: true,
     }),
+    // phone bidding console (operations)
+    route("GET", "/api/bidding/auctions/:auctionUuid/phone-console", "BIDDING", "PHONE_CONSOLE_OPEN", "Opened the phone bidding console", {
+        target: AUCTION,
+        view: true,
+    }),
+    route("PUT", "/api/bidding/lots/:lotUuid/phone-line", "BIDDING", "PHONE_LINE_ASSIGN", "Put a phone bidder on their line", {
+        target: LOT,
+        failAction: "PHONE_LINE_ASSIGN_FAILED",
+        describe: ({ ok, response }) => (ok && response?.message ? response.message : "Tried to put a phone bidder on their line"),
+    }),
+    route("DELETE", "/api/bidding/lots/:lotUuid/phone-line", "BIDDING", "PHONE_LINE_RELEASE", "Freed their phone line for a lot", {
+        target: LOT,
+    }),
+    route("POST", "/api/bidding/lots/:lotUuid/phone-bids", "BIDDING", "PHONE_BID", "Placed a phone bid", {
+        target: LOT,
+        failAction: "PHONE_BID_REJECTED",
+        describe: ({ ok, body, response }) => (ok && response?.message ? response.message : `Tried to place a phone bid of ${body.amount ?? "?"}`),
+    }),
     route("GET", "/api/auction/dashboard/bid-history/lots/:lotUuid", "BIDDING", "LOT_BID_HISTORY_VIEW", "Viewed a lot's bid history", {
         target: LOT,
         view: true,

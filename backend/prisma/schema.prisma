@@ -91,6 +91,9 @@ model User {
   activityLogs              ActivityLog[]          @relation("ActivityLogActor")
   liveAuctionAccess         AuctionLiveViewer[]    @relation("AuctionLiveViewerUser")
   liveAuctionAccessGranted  AuctionLiveViewer[]    @relation("AuctionLiveViewerAddedBy")
+  // Phone Bidding Console: the phone bidder an operations account is on the line with, per lot
+  phoneLinesHandled         LotPhoneAssignment[]   @relation("LotPhoneAssignmentOperator")
+  phoneLinesAsBidder        LotPhoneAssignment[]   @relation("LotPhoneAssignmentBidder")
 
   @@index([roleId])
   @@index([status])
@@ -523,6 +526,7 @@ model AuctionItem {
   currencyId    BigInt?
   bidders       LotBidder[]
   savedBy       UserGalleryItem[]
+  phoneLines    LotPhoneAssignment[]
 
   @@unique([auctionId, itemNumber])
   @@index([auctionId])
@@ -691,6 +695,27 @@ model LotBidder {
   @@index([userId])
   @@index([status])
   @@map("lot_bidders")
+}
+
+/// Phone Bidding Console: on each lot an operations account (or super admin) is on the
+/// line with one phone bidder at a time, and bids only for them. Another lot can have a
+/// different bidder, or the same one. A phone bidder is on one line per lot.
+model LotPhoneAssignment {
+  id         BigInt      @id @default(autoincrement())
+  itemId     BigInt
+  operatorId BigInt
+  bidderId   BigInt
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  item       AuctionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  operator   User        @relation("LotPhoneAssignmentOperator", fields: [operatorId], references: [id], onDelete: Cascade)
+  bidder     User        @relation("LotPhoneAssignmentBidder", fields: [bidderId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, operatorId])
+  @@unique([itemId, bidderId])
+  @@index([operatorId])
+  @@index([bidderId])
+  @@map("lot_phone_assignments")
 }
 
 model AuctionStatusHistory {

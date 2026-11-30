@@ -59,6 +59,16 @@ export const placeFloorBidSchema = z.object({
     amount: money("Bid"),
 });
 
+// phone console: the phone bidder put on the caller's line for a lot
+export const phoneAssignmentSchema = z.object({
+    bidderUuid: z.uuid({ message: "Pick a phone bidder" }),
+});
+
+// phone console: a bid for the phone bidder on the caller's line
+export const placePhoneBidSchema = z.object({
+    amount: money("Bid"),
+});
+
 // console: a line the auctioneer sends to everyone watching ("Fair warning", or their own words)
 export const lotCalloutSchema = z.object({
     message: z

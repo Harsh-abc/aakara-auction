@@ -257,6 +257,52 @@ export interface AuctionConsole {
     proxyBook: { count: number; topMax: string | null }
 }
 
+// ---------------------------------------------------------------------
+// phone bidding console (operations / super admin)
+// ---------------------------------------------------------------------
+
+export interface PhoneConsoleLotRow {
+    uuid: string
+    itemNumber: string
+    title: string
+    artistName: string | null
+    status: LotStatus
+    /** a phone bidder can be put on a line for it (not yet offered, live, or a re-offer) */
+    canAssign: boolean
+    /** the phone bidder on your line for this lot */
+    myBidder: BidderRef | null
+}
+
+// GET /api/bidding/auctions/:auctionUuid/phone-console
+export interface PhoneConsole {
+    auction: { uuid: string; title: string; status: AuctionStatus; currency: Currency; lotCount: number; closedLots: number }
+    liveLotUuid: string | null
+    lots: PhoneConsoleLotRow[]
+}
+
+export interface PhoneBidderOption extends BidderRef {
+    paddle: string
+    /** picked this lot on Manage Bidders */
+    phoneInterest: boolean
+    proxyMax: string | null
+    /** whose line they're on for this lot (null = free) */
+    line: { mine: boolean; operator: string | null } | null
+}
+
+// GET /api/bidding/lots/:lotUuid/phone-console
+export interface PhoneConsoleLot {
+    lot: ConsoleLot
+    auctionStatus: AuctionStatus
+    canAssign: boolean
+    /** null unless the lot is live */
+    position: ConsolePosition | null
+    /** newest first */
+    bids: StaffBid[]
+    proxyBook: { count: number; topMax: string | null }
+    phoneBidders: PhoneBidderOption[]
+    myBidder: BidderRef | null
+}
+
 // POST /api/bidding/lots/:lotUuid/execute-proxies — hammer step 1
 export interface ExecuteProxiesResult {
     lotUuid: string

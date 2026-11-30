@@ -1,6 +1,11 @@
 import express from "express";
 
 import {
+    assignPhoneBidder,
+    getPhoneConsole,
+    getPhoneConsoleLot,
+    placePhoneBid,
+    releasePhoneBidder,
     executeProxies,
     getAuctionActivity,
     getAuctionConsole,
@@ -62,5 +67,14 @@ biddingRouter.post("/lots/:lotUuid/floor-bids", authenticate, requireRole("SUPER
 biddingRouter.post("/lots/:lotUuid/execute-proxies", authenticate, requireRole("SUPER_ADMIN", "ADMIN", "AUCTIONEER"), executeProxies);
 // the auctioneer's callouts ("Fair warning", "Going once") to everyone watching
 biddingRouter.post("/lots/:lotUuid/callouts", authenticate, requireRole("SUPER_ADMIN", "ADMIN", "AUCTIONEER"), sendLotCallout);
+
+// PHONE BIDDING CONSOLE — operations put one phone bidder per lot on their line and bid for them
+// (no hammer, no callouts). Mirror PHONE_CONSOLE_ROLES in frontend lib/constants/roles.ts
+const PHONE_CONSOLE_ROLES = ["SUPER_ADMIN", "OPERATIONS"];
+biddingRouter.get("/auctions/:auctionUuid/phone-console", authenticate, requireRole(...PHONE_CONSOLE_ROLES), getPhoneConsole);
+biddingRouter.get("/lots/:lotUuid/phone-console", authenticate, requireRole(...PHONE_CONSOLE_ROLES), getPhoneConsoleLot);
+biddingRouter.put("/lots/:lotUuid/phone-line", authenticate, requireRole(...PHONE_CONSOLE_ROLES), assignPhoneBidder);
+biddingRouter.delete("/lots/:lotUuid/phone-line", authenticate, requireRole(...PHONE_CONSOLE_ROLES), releasePhoneBidder);
+biddingRouter.post("/lots/:lotUuid/phone-bids", authenticate, requireRole(...PHONE_CONSOLE_ROLES), placePhoneBid);
 
 export default biddingRouter;

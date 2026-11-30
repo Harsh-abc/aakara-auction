@@ -5,7 +5,7 @@
 //   SUPER_ADMIN  every page
 //   ADMIN        Auctions & Lots (create, live, past, upcoming, lot preview) + Manage Bidders + Proxy Bids
 //   AUCTIONEER   Live Auctions, Bidding Console, Manage Bidders, Bid History, Proxy Bids
-//   OPERATIONS   Create Auctions, lot preview, Proxy Bids (the on / off switches only)
+//   OPERATIONS   Create Auctions, lot preview, Proxy Bids (the on / off switches only), Phone Console
 //   (every role) the Dashboard home, and Settings → General (their own profile)
 //
 // Rules are checked top to bottom and the first match wins, so the more
@@ -40,6 +40,8 @@ const PAGE_RULES: { path: RegExp; roles: Role[] }[] = [
 
     // running the sale
     { path: /^\/dashboard\/bidding-console(\/|$)/, roles: [SA, "AUCTIONEER"] },
+    // bidding for phone bidders, one per lot per line (no hammer) — PHONE_CONSOLE_ROLES in roles.ts
+    { path: /^\/dashboard\/phone-console(\/|$)/, roles: [SA, "OPERATIONS"] },
     { path: /^\/dashboard\/bid-history(\/|$)/, roles: [SA, "AUCTIONEER"] },
     // admin / operations switch proxy bidding on and off per auction (operations see only the switches)
     { path: /^\/dashboard\/proxy-bids(\/|$)/, roles: [SA, "ADMIN", "AUCTIONEER", "OPERATIONS"] },

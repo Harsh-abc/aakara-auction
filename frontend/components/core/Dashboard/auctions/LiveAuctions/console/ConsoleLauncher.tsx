@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, Gavel, Radio } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -11,8 +11,13 @@ import { getLiveAuctions } from "@/services/operations/auction.api";
 import AuctionConsole from "./AuctionConsole";
 
 // Sidebar entry for the console: opens the running sale's console, with a
-// switcher when more than one sale is live at a time
-export default function ConsoleLauncher() {
+// switcher when more than one sale is live at a time. `renderConsole` swaps in
+// another console for the picked sale (the Phone Console uses it)
+export default function ConsoleLauncher({
+    renderConsole = (auctionUuid) => <AuctionConsole key={auctionUuid} auctionUuid={auctionUuid} />,
+}: {
+    renderConsole?: (auctionUuid: string) => ReactNode;
+} = {}) {
     const dispatch = useAppDispatch();
     const { liveAuctions, liveAuctionsLoading, liveAuctionsError } = useAppSelector((state) => state.auction);
 
@@ -90,7 +95,7 @@ export default function ConsoleLauncher() {
             )}
 
             {/* fresh console per sale, so nothing carries over between auctions */}
-            <AuctionConsole key={selected.uuid} auctionUuid={selected.uuid} />
+            {renderConsole(selected.uuid)}
         </div>
     );
 }

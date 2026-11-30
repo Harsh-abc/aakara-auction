@@ -89,6 +89,11 @@ export const biddingEndPoints = {
     // hammer step 1: place the lot's proxy bids
     EXECUTE_PROXIES_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/execute-proxies`,
     LOT_CALLOUT_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/callouts`,
+    // phone bidding console (operations / super admin)
+    PHONE_CONSOLE_API: (auctionUuid: string) => `${BASE_URL}/api/bidding/auctions/${auctionUuid}/phone-console`,
+    PHONE_CONSOLE_LOT_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/phone-console`,
+    PHONE_LINE_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/phone-line`,
+    PHONE_BID_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/phone-bids`,
     // proxy bids page (super admin / admin)
     PROXY_BIDS_API: `${BASE_URL}/api/bidding/proxy-bids`,
     PROXY_BIDS_SUMMARY_API: `${BASE_URL}/api/bidding/proxy-bids/summary`,
