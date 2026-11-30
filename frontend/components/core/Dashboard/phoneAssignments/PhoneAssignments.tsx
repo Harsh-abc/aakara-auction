@@ -299,17 +299,20 @@ function LotRow({
                         {lot.assignments.map((a) => (
                             <li
                                 key={a.operator.uuid}
-                                className="flex items-center gap-2 rounded-md border border-purple-200 bg-purple-50/60 px-2 py-1"
+                                className={`rounded-md border px-2 py-1 ${
+                                    a.problem ? "border-amber-300 bg-amber-50" : "border-purple-200 bg-purple-50/60"
+                                }`}
                                 title={a.assignedBy ? `Assigned by ${a.assignedBy}` : undefined}
                             >
-                                <PhoneCall className="h-3.5 w-3.5 shrink-0 text-purple-600" />
+                              <div className="flex items-center gap-2">
+                                <PhoneCall className={`h-3.5 w-3.5 shrink-0 ${a.problem ? "text-amber-600" : "text-purple-600"}`} />
                                 <span className="truncate font-medium text-[#414141]">{a.operator.name ?? "Operations user"}</span>
                                 <ArrowRight className="h-3 w-3 shrink-0 text-slate-400" />
                                 <span className="truncate">
                                     <span className="font-semibold text-purple-700">#{a.bidder.paddle}</span>{" "}
                                     <span className="text-slate-600">{a.bidder.name}</span>
                                 </span>
-                                {lot.canAssign && (
+                                {(lot.canAssign || a.problem) && (
                                     <button
                                         type="button"
                                         aria-label={`Remove ${a.operator.name ?? "operator"}'s assignment`}
@@ -320,6 +323,9 @@ function LotRow({
                                         {busy === a.operator.uuid ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
                                     </button>
                                 )}
+                              </div>
+                              {/* a pair from before this page, or one that no longer holds — not used for phone bids */}
+                              {a.problem && <p className="mt-0.5 pl-5.5 text-[11px] text-amber-700">{a.problem}</p>}
                             </li>
                         ))}
                     </ul>

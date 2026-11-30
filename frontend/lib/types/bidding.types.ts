@@ -318,6 +318,8 @@ export interface PhoneAssignmentLot {
         bidder: BidderRef
         assignedBy: string | null
         updatedAt: string
+        /** set when the pair no longer holds (user not in Operations, bidder no longer a phone bidder here) */
+        problem: string | null
     }[]
 }
 
