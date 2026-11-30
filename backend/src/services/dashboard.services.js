@@ -471,6 +471,28 @@ export const getAuctionBidHistoryService = async ({ auctionUuid }) => {
     });
 };
 
+/** Map of userId -> { uuid, name, username, role } for the staff who entered floor / phone bids */
+const staffOf = async (userIds) => {
+    const ids = [...new Set(userIds.filter(Boolean))];
+    if (ids.length === 0) return new Map();
+    const users = await prisma.user.findMany({
+        where: { id: { in: ids.map((id) => BigInt(id)) } },
+        select: {
+            id: true,
+            uuid: true,
+            username: true,
+            profile: { select: { displayName: true, firstName: true, lastName: true } },
+            role: { select: { name: true } },
+        },
+    });
+    return new Map(
+        users.map((user) => [
+            user.id.toString(),
+            { uuid: user.uuid, name: displayName(user), username: user.username, role: user.role?.name ?? null },
+        ])
+    );
+};
+
 // ---------------------------------------------------------------------
 // One lot — every bid (newest first) and a line per bidder
 // ---------------------------------------------------------------------
@@ -517,7 +539,7 @@ export const getLotBidHistoryService = async ({ lotUuid }) => {
         const saved = await prisma.bid.findMany({
             where: { itemId: lot.id },
             orderBy: { id: "asc" },
-            select: { uuid: true, amount: true, source: true, status: true, placedAt: true, bidderId: true },
+            select: { uuid: true, amount: true, source: true, status: true, placedAt: true, bidderId: true, placedById: true },
         });
         bids = saved.map((bid, index) => ({
             uuid: bid.uuid,
@@ -527,10 +549,14 @@ export const getLotBidHistoryService = async ({ lotUuid }) => {
             placedAt: bid.placedAt.toISOString(),
             status: SAVED_BID_STATUS[bid.status] ?? bid.status,
             userId: bid.bidderId.toString(),
+            placedById: bid.placedById?.toString() ?? null,
         }));
     }
 
-    const bidderInfo = await biddersOf(lot.auction.id, bids.map((bid) => bid.userId));
+    const [bidderInfo, staffInfo] = await Promise.all([
+        biddersOf(lot.auction.id, bids.map((bid) => bid.userId)),
+        staffOf(bids.map((bid) => bid.placedById)),
+    ]);
     const top = bids[bids.length - 1] ?? null;
 
     // one line per bidder, highest bid first
@@ -573,7 +599,12 @@ export const getLotBidHistoryService = async ({ lotUuid }) => {
             leaderStatus: top?.status ?? null,
         },
         bids: bids
-            .map(({ userId, ...bid }) => ({ ...bid, bidder: bidderInfo.get(userId) ?? null }))
+            .map(({ userId, placedById, ...bid }) => ({
+                ...bid,
+                bidder: bidderInfo.get(userId) ?? null,
+                // floor / phone bids: the staff account that entered it
+                placedBy: placedById ? (staffInfo.get(placedById) ?? null) : null,
+            }))
             .reverse(),
         // the top bidder first (a proxy can match a manual bid's amount and still lead), then by highest bid
         bidders: [...perBidder.values()]

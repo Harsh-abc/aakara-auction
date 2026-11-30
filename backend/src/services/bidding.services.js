@@ -579,13 +579,14 @@ const runForUser = async ({ mode, lotUuid, userId, amount, ip, userAgent }) => {
 };
 
 /** Runs the engine for a bidder already checked as eligible, broadcasts, and returns the bidder's view of the lot. */
-const settleBid = async ({ mode, lot, lotUuid, userId, amount, ip, userAgent, errors = ENGINE_ERRORS }) => {
+const settleBid = async ({ mode, lot, lotUuid, userId, amount, ip, userAgent, placedBy = "", errors = ENGINE_ERRORS }) => {
     // paddle + name, so the broadcast never waits on the database
     await biddersById(lot.auctionUuid, lot.auctionId, [userId]);
 
     const run = async () => {
         await ensureAuctionStatus(lot.auctionUuid);
-        return runBidEngine({ mode, lotUuid, auctionUuid: lot.auctionUuid, userId, amount, ip, userAgent });
+        // placedBy: the staff account entering a floor / phone bid (shown in bid history)
+        return runBidEngine({ mode, lotUuid, auctionUuid: lot.auctionUuid, userId, amount, ip, userAgent, placedBy });
     };
     let result = await run();
     if (result.err === "NOT_LOADED") {
@@ -993,7 +994,7 @@ export const getLotProxyBiddersService = async ({ lotUuid }) => {
 // type takes floor bids, so the auctioneer can bid on a bidder's behalf.
 // =====================================================================
 
-export const placeFloorBidService = async ({ lotUuid, paddleNumber, amount, ip, userAgent }) => {
+export const placeFloorBidService = async ({ lotUuid, paddleNumber, amount, ip, userAgent, staffUserId }) => {
     const lot = await ensureLotState(lotUuid);
     const paddle = `#${paddleNumber}`;
 
@@ -1020,6 +1021,7 @@ export const placeFloorBidService = async ({ lotUuid, paddleNumber, amount, ip, 
         amount,
         ip,
         userAgent,
+        placedBy: staffUserId ?? "",
         errors: { ...ENGINE_ERRORS, ALREADY_LEADING: () => [`Paddle ${paddle} is already the highest bidder`, 409] },
     });
     const money = (value) => formatMoney(value, lot.currencyCode);
@@ -1825,6 +1827,7 @@ export const placePhoneBidService = async ({ lotUuid, operatorId, amount, ip, us
         amount,
         ip,
         userAgent,
+        placedBy: operatorId,
         errors: { ...ENGINE_ERRORS, ALREADY_LEADING: () => [`Paddle ${paddle} is already the highest bidder`, 409] },
     });
     const money = (value) => formatMoney(value, lot.currencyCode);
@@ -1937,7 +1940,7 @@ export const readLiveLotBids = async (lotUuids) => {
             lotUuid,
             raw.map((entry) => {
                 const bid = JSON.parse(entry);
-                return { ...toPublicBid(lotUuid, bid), seq: Number(bid.seq), userId: String(bid.u) };
+                return { ...toPublicBid(lotUuid, bid), seq: Number(bid.seq), userId: String(bid.u), placedById: bid.by ? String(bid.by) : null };
             }),
         );
     });
@@ -2081,6 +2084,7 @@ const persistLot = async ({ state, rawBids, rawProxies, auctionStatus }) => {
                         status: finalBidStatus({ isTop: index === last, lotStatus: item.status, auctionStatus }),
                         ipAddress: bid.ip || null,
                         userAgent: bid.ua || null,
+                        placedById: bid.by ? BigInt(bid.by) : null,
                         placedAt: new Date(bid.t),
                         createdAt: new Date(bid.t),
                     })),

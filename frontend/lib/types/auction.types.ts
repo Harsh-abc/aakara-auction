@@ -381,6 +381,8 @@ export interface LotBidHistoryBid {
     placedAt: string;
     status: DashboardBidStatus;
     bidder: BidHistoryBidder | null;
+    /** floor / phone bids: the staff account that entered it (null for online / proxy bids, and older bids) */
+    placedBy: { uuid: string; name: string | null; username: string | null; role: string | null } | null;
 }
 
 export interface LotBidHistoryBidderRow {

@@ -181,7 +181,7 @@ export const placeFloorBid = async (req, res) => {
     try {
         const { lotUuid } = lotUuidParamSchema.parse(req.params);
         const { paddleNumber, amount } = placeFloorBidSchema.parse(req.body ?? {});
-        const { message, data } = await placeFloorBidService({ lotUuid, paddleNumber, amount, ...clientInfo(req) });
+        const { message, data } = await placeFloorBidService({ lotUuid, paddleNumber, amount, staffUserId: req.user?.userId, ...clientInfo(req) });
         return res.status(201).json({ success: true, message, data });
     } catch (error) {
         return handleError(res, error, "Place floor bid", "Failed to place the floor bid");

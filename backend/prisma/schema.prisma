@@ -94,6 +94,7 @@ model User {
   // Phone Bidding Console: the phone bidder an operations account is on the line with, per lot
   phoneLinesHandled         LotPhoneAssignment[]   @relation("LotPhoneAssignmentOperator")
   phoneLinesAsBidder        LotPhoneAssignment[]   @relation("LotPhoneAssignmentBidder")
+  bidsEntered               Bid[]                  @relation("BidPlacedBy")
 
   @@index([roleId])
   @@index([status])
@@ -817,11 +818,14 @@ model Bid {
   status              BidStatus          @default(PLACED)
   ipAddress           String?
   userAgent           String?
+  // floor / phone bids: the staff account that entered it (auctioneer console / phone console)
+  placedById          BigInt?
   placedAt            DateTime           @default(now())
   createdAt           DateTime           @default(now())
   extensionsTriggered AuctionExtension[]
   wonAuctionItem      AuctionWinner?
   bidder              User               @relation(fields: [bidderId], references: [id])
+  placedBy            User?              @relation("BidPlacedBy", fields: [placedById], references: [id], onDelete: SetNull)
   item                AuctionItem        @relation(fields: [itemId], references: [id])
 
   @@index([itemId])

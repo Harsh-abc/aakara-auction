@@ -76,7 +76,7 @@ return 1
 // KEYS: 1 lot, 2 bids, 3 proxies, 4 auction status, 5 auction feed,
 //       6 auction stats, 7 auction bid counts, 8 dirty set
 // ARGV: 1 mode (BID | FLOOR | PHONE | PROXY | RESOLVE | EXECUTE | CLOSE), 2 userId, 3 amount,
-//       4 now (ms), 5 lotUuid, 6 feed size, 7 ip, 8 user agent
+//       4 now (ms), 5 lotUuid, 6 feed size, 7 ip, 8 user agent, 9 placed by (staff user id, floor / phone bids), 9 placed by (staff user id, floor / phone bids)
 //
 // Bid sources: M = online (manual), F = floor, H = phone, P = proxy
 //
@@ -102,8 +102,8 @@ return 1
 const ENGINE_LUA = `
 local lotKey, bidsKey, proxiesKey, auctionKey, feedKey, statsKey, countsKey, dirtyKey =
     KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8]
-local mode, userId, amount, now, lotUuid, feedSize, ip, ua =
-    ARGV[1], ARGV[2], tonumber(ARGV[3]), tonumber(ARGV[4]), ARGV[5], tonumber(ARGV[6]), ARGV[7], ARGV[8]
+local mode, userId, amount, now, lotUuid, feedSize, ip, ua, placedBy =
+    ARGV[1], ARGV[2], tonumber(ARGV[3]), tonumber(ARGV[4]), ARGV[5], tonumber(ARGV[6]), ARGV[7], ARGV[8], ARGV[9] or ''
 
 local function fail(code, extra)
     local r = extra or {}
@@ -185,6 +185,8 @@ local function record(uid, amt, src)
         bid.ip = ip
         bid.ua = ua
     end
+    -- floor / phone bids: the staff account that entered it
+    if (src == 'F' or src == 'H') and placedBy ~= '' then bid.by = placedBy end
     redis.call('RPUSH', bidsKey, cjson.encode(bid))
     redis.call('LPUSH', feedKey, cjson.encode({ lot = lotUuid, n = itemNumber, seq = seq, u = uid, a = amt, s = src, t = now }))
     redis.call('HINCRBY', statsKey, 'total', 1)
@@ -376,7 +378,7 @@ export const hydrateLotState = async ({ lotUuid, auctionUuid, fields }) => {
  *   { ok: true, bids, prevLeader, proxyMax, proxyAt, prevProxy, state }  or  { err: CODE, ... }
  * Amounts come back as numbers.
  */
-export const runBidEngine = async ({ mode, lotUuid, auctionUuid, userId = "", amount = 0, ip = "", userAgent = "" }) => {
+export const runBidEngine = async ({ mode, lotUuid, auctionUuid, userId = "", amount = 0, ip = "", userAgent = "", placedBy = "" }) => {
     const raw = await redis.bidEngine(
         bidKeys.lot(lotUuid),
         bidKeys.bids(lotUuid),
@@ -393,7 +395,8 @@ export const runBidEngine = async ({ mode, lotUuid, auctionUuid, userId = "", am
         lotUuid,
         String(FEED_SIZE),
         ip ?? "",
-        (userAgent ?? "").slice(0, 255)
+        (userAgent ?? "").slice(0, 255),
+        String(placedBy ?? "")
     );
     const result = JSON.parse(raw);
     // cjson writes an empty table as {}

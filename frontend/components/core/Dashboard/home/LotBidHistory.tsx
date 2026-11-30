@@ -113,7 +113,7 @@ const bidSourceLabel = (source: string) =>
     source === "PROXY" ? "Proxy" : source === "FLOOR" ? "Auctioneer" : source === "PHONE" ? "Phone" : "Online"
 
 function downloadLotCsv(history: LotBidHistory) {
-    const header = ["Bid #", "Placed at (UTC)", "Paddle", "Bidder", "Username", "Amount", "Currency", "Source", "Status"]
+    const header = ["Bid #", "Placed at (UTC)", "Paddle", "Bidder", "Username", "Amount", "Currency", "Source", "Entered by", "Status"]
     const rows = [...history.bids]
         .reverse()
         .map((bid) => [
@@ -125,6 +125,7 @@ function downloadLotCsv(history: LotBidHistory) {
             bid.amount,
             history.lot.currency.code,
             bidSourceLabel(bid.source),
+            bid.placedBy?.name ?? bid.placedBy?.username ?? "",
             BID_STATUS[bid.status]?.label ?? bid.status,
         ])
     const csv = [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")
@@ -678,7 +679,22 @@ function LotBids({
                                             <BidderCell bidder={bid.bidder} />
                                         </td>
                                         <td className="px-3 py-2.5 font-semibold text-slate-900">{money(bid.amount, currency)}</td>
-                                        <td className="px-3 py-2.5">{bidSourceLabel(bid.source)}</td>
+                                        <td className="px-3 py-2.5">
+                                            <span
+                                                className={
+                                                    bid.source === "PHONE"
+                                                        ? "rounded-[3px] bg-purple-100 px-1.5 py-0.5 text-[11px] font-medium text-purple-700"
+                                                        : undefined
+                                                }
+                                            >
+                                                {bidSourceLabel(bid.source)}
+                                            </span>
+                                            {bid.placedBy && (
+                                                <p className="mt-0.5 text-[10px] text-[#8A8D94]" title={bid.placedBy.username ?? undefined}>
+                                                    by {bid.placedBy.name ?? bid.placedBy.username ?? "staff"}
+                                                </p>
+                                            )}
+                                        </td>
                                         <td className="px-3 py-2.5 whitespace-nowrap text-[#62666F]">{formatBidTime(bid.placedAt)}</td>
                                         <td className="px-4 py-2.5">
                                             <StatusPill tone={status.tone}>{status.label}</StatusPill>
