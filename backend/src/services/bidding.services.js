@@ -63,8 +63,8 @@ const ELIGIBLE_LOT_BIDDER_WHERE = {
     },
 };
 
-/** Bid sources as stored in Redis (M = online, F = floor, P = proxy) */
-const BID_SOURCES = { M: "MANUAL", F: "FLOOR", P: "PROXY" };
+/** Bid sources as stored in Redis (M = online, F = floor, H = phone, P = proxy) */
+const BID_SOURCES = { M: "MANUAL", F: "FLOOR", H: "PHONE", P: "PROXY" };
 
 const MAX_BIDS_PER_SECOND = 5;
 
@@ -1538,7 +1538,7 @@ export const getAuctionConsoleService = async ({ auctionUuid }) => {
 // bidder per lot: they pick a lot, put a phone bidder on their line for it
 // (lot_phone_assignments) and place bids only for that bidder. No hammer,
 // no callouts. A phone bidder is on one line per lot; the next lot can have
-// a different bidder or the same one. Bids go in as FLOOR bids.
+// a different bidder or the same one. Bids go in as PHONE bids.
 // =====================================================================
 
 /** Lots a phone bidder can be put on a line for: not yet offered, live, or up for a re-offer */
@@ -1818,7 +1818,7 @@ export const placePhoneBidService = async ({ lotUuid, operatorId, amount, ip, us
     await assertWithinBiddingLimit({ userId, amount, currencyCode: lot.currencyCode, who: `Paddle ${paddle}` });
 
     const { result } = await settleBid({
-        mode: "FLOOR",
+        mode: "PHONE",
         lot,
         lotUuid,
         userId,
