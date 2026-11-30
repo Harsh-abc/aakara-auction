@@ -70,14 +70,15 @@ return 1
 // BID ENGINE — one atomic run per manual bid, floor bid, proxy bid, the
 // hammer (EXECUTE: the proxies are placed), a close (CLOSE: proxies placed and
 // bids stopped together), or "resolve" (lot opened / sale resumed: next ask only).
-// A floor bid is a manual bid the auctioneer enters for a paddle in the room.
+// A floor bid is a manual bid the auctioneer enters for a paddle in the room; a phone bid
+// is the same, entered by operations for the phone bidder on their line.
 //
 // KEYS: 1 lot, 2 bids, 3 proxies, 4 auction status, 5 auction feed,
 //       6 auction stats, 7 auction bid counts, 8 dirty set
-// ARGV: 1 mode (BID | FLOOR | PROXY | RESOLVE | EXECUTE | CLOSE), 2 userId, 3 amount,
+// ARGV: 1 mode (BID | FLOOR | PHONE | PROXY | RESOLVE | EXECUTE | CLOSE), 2 userId, 3 amount,
 //       4 now (ms), 5 lotUuid, 6 feed size, 7 ip, 8 user agent
 //
-// Bid sources: M = online (manual), F = floor, P = proxy
+// Bid sources: M = online (manual), F = floor, H = phone, P = proxy
 //
 // Proxy rules:
 //   - a bidder leaves one proxy per lot, before the lot opens; it can be changed
@@ -256,11 +257,11 @@ end
 -- proxy holders whose maximum this run put out of play (told by "proxy:outbid")
 local proxyOutbid = {}
 local inBefore = {}
-if mode == 'BID' or mode == 'FLOOR' or mode == 'EXECUTE' or mode == 'CLOSE' then
+if mode == 'BID' or mode == 'FLOOR' or mode == 'PHONE' or mode == 'EXECUTE' or mode == 'CLOSE' then
     inBefore = proxiesStillIn(current)
 end
 
-if mode == 'BID' or mode == 'FLOOR' then
+if mode == 'BID' or mode == 'FLOOR' or mode == 'PHONE' then
     if status ~= 'ACTIVE' then return fail('LOT_NOT_LIVE') end
     if auctionStatus ~= 'LIVE' then return fail('AUCTION_NOT_LIVE', { auctionStatus = auctionStatus }) end
     if leader == userId then return fail('ALREADY_LEADING') end
@@ -268,7 +269,7 @@ if mode == 'BID' or mode == 'FLOOR' then
     if amount < need then return fail('BID_TOO_LOW', { nextBid = need }) end
 
     -- proxies don't answer live bids; they're placed when the lot is hammered (EXECUTE / CLOSE)
-    record(userId, amount, mode == 'FLOOR' and 'F' or 'M')
+    record(userId, amount, (mode == 'FLOOR' and 'F') or (mode == 'PHONE' and 'H') or 'M')
 elseif mode == 'PROXY' then
     -- proxies are left (or changed) before the lot opens, one per bidder
     if status == 'ACTIVE' or status == 'CLOSING' then return fail('LOT_STARTED') end

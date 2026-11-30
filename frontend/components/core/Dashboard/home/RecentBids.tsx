@@ -79,6 +79,7 @@ export function RecentBids({ bids, failed }: RecentBidsProps) {
                                                 Lot {bid.lot.itemNumber}
                                                 {bid.source === "PROXY" && " · proxy"}
                                                 {bid.source === "FLOOR" && " · by auctioneer"}
+                                                {bid.source === "PHONE" && " · by phone"}
                                             </p>
                                         </td>
                                         <td className="px-3 py-3 font-semibold text-slate-900">

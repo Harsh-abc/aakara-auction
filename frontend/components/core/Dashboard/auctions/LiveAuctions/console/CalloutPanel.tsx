@@ -48,7 +48,11 @@ const calloutGroups = (lot: ConsoleLot, position: ConsolePosition, code: string)
     const leader = position.leader;
     const paddle = leader?.paddle ? `Paddle #${leader.paddle}` : null;
     const where =
-        leader?.source === "FLOOR" ? "The bid is in the room" : leader?.source === "PROXY" ? "The bid is with a proxy" : "The bid is online";
+        leader?.source === "FLOOR"
+            ? "The bid is in the room"
+            : leader?.source === "PHONE"
+              ? "The bid is on the phone"
+              : leader?.source === "PROXY" ? "The bid is with a proxy" : "The bid is online";
 
     return [
         {

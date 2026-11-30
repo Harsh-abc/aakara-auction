@@ -58,8 +58,8 @@ export interface PublicLot {
     soldPrice?: string | null;
 }
 
-/** MANUAL = placed online, FLOOR = entered by the auctioneer for a paddle in the room */
-export type BidSource = "MANUAL" | "PROXY" | "FLOOR";
+/** MANUAL = placed online, FLOOR = entered by the auctioneer for a paddle in the room, PHONE = entered by operations for a phone bidder */
+export type BidSource = "MANUAL" | "PROXY" | "FLOOR" | "PHONE";
 
 // one rung of the bid ladder — bidders stay anonymous
 export interface PublicBid {

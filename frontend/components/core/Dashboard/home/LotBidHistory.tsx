@@ -108,9 +108,9 @@ const slugify = (text: string) =>
         .replace(/^-+|-+$/g, "")
         .slice(0, 60) || "auction"
 
-// floor bids are entered by the auctioneer; manual ones are placed online by the bidder
+// floor bids are entered by the auctioneer, phone bids by operations; manual ones are placed online by the bidder
 const bidSourceLabel = (source: string) =>
-    source === "PROXY" ? "Proxy" : source === "FLOOR" ? "Auctioneer" : "Online"
+    source === "PROXY" ? "Proxy" : source === "FLOOR" ? "Auctioneer" : source === "PHONE" ? "Phone" : "Online"
 
 function downloadLotCsv(history: LotBidHistory) {
     const header = ["Bid #", "Placed at (UTC)", "Paddle", "Bidder", "Username", "Amount", "Currency", "Source", "Status"]
