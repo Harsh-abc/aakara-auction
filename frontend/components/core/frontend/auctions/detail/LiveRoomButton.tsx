@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Loader2 } from "lucide-react";
 
@@ -10,30 +10,56 @@ import { getPublicLot, getPublicLots } from "@/services/operations/publicAuction
 import { lotHref } from "./lotDisplay";
 import { roomLot } from "../lot/lotPageDisplay";
 
-// the live auction room, focused on the lot on the block (else the next to come up), worked out on click
+// the live auction room, focused on the lot on the block (else the next to come up);
+// null once every lot has closed — the room has nothing left to show
 async function liveRoomHref(auctionUuid: string) {
     const { lots: firstPage } = await getPublicLots({ auctionUuid, page: 1, limit: 1 });
     if (!firstPage.length) return null;
     const { lots } = await getPublicLot(auctionUuid, firstPage[0].uuid);
-    return lotHref(auctionUuid, roomLot(lots) ?? firstPage[0]);
+    const lot = roomLot(lots);
+    return lot ? lotHref(auctionUuid, lot) : null;
 }
 
-// sits beside the lot controls while the sale is live — same 37px outline as the sort trigger
+// sits beside the lot controls while the sale is live — same 37px outline as the sort trigger.
+// The sale can still read LIVE after the last hammer (until the auctioneer ends it), so the button
+// checks the order of sale first and stays hidden once every lot has closed
 export function LiveRoomButton({ auctionUuid, className }: { auctionUuid: string; className?: string }) {
     const router = useRouter();
     const [pending, setPending] = useState(false);
+    // tagged with the auction it was checked for; hidden until the check answers yes
+    const [roomCheck, setRoomCheck] = useState<{ key: string; open: boolean } | null>(null);
+    const roomOpen = roomCheck?.key === auctionUuid && roomCheck.open;
+
+    useEffect(() => {
+        let cancelled = false;
+        liveRoomHref(auctionUuid)
+            .then((href) => {
+                if (!cancelled) setRoomCheck({ key: auctionUuid, open: href !== null });
+            })
+            // can't tell — keep the way in rather than hide it
+            .catch(() => {
+                if (!cancelled) setRoomCheck({ key: auctionUuid, open: true });
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [auctionUuid]);
 
     const open = async () => {
         if (pending) return;
         setPending(true);
         try {
             const href = await liveRoomHref(auctionUuid);
-            if (href) router.push(href);
-            else setPending(false);
+            if (href) return router.push(href);
+            // the last lot closed since the page loaded
+            setRoomCheck({ key: auctionUuid, open: false });
+            setPending(false);
         } catch {
             setPending(false);
         }
     };
+
+    if (!roomOpen) return null;
 
     return (
         <button
