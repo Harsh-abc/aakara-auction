@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { AlertTriangle, Bot, ChevronRight, Hand, Loader2, PauseCircle, Phone, PhoneOff, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, Bot, ChevronRight, Hand, ImageOff, Loader2, PauseCircle, Phone, PhoneOff, RefreshCw, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,19 +13,18 @@ import { NetworkBanner } from "@/components/common/NetworkBanner";
 import { useAppSelector } from "@/hooks/redux";
 import { useAuctionChannel } from "@/hooks/useAuctionChannel";
 import { getErrorMessage } from "@/lib/apiError";
-import type { BidderRef, ConsolePosition, PhoneBidderOption, PhoneConsole as PhoneConsoleData, PhoneConsoleLot, StaffBidEvent } from "@/lib/types/bidding.types";
+import type { BidderRef, ConsoleLot, ConsolePosition, PhoneBidderOption, PhoneConsole as PhoneConsoleData, PhoneConsoleLot, StaffBidEvent } from "@/lib/types/bidding.types";
 import { cn } from "@/lib/utils";
 import { assignPhoneBidder, getPhoneConsole, getPhoneConsoleLot, placePhoneBid, releasePhoneBidder } from "@/services/operations/bidding.api";
 
-import { BidLog, CurrentAsk, LotCard } from "./AuctionConsole";
+import { BidLog } from "./AuctionConsole";
 import ProxyBook from "./ProxyBook";
-import { money, paddleLabel } from "./consoleDisplay";
+import { money, paddleLabel, sourceBadge } from "./consoleDisplay";
 
 /** Bids kept in the log (the server sends the latest 100) */
 const LOG_LIMIT = 100;
 /** Refetched on this beat as well as on socket events */
 const RESYNC_MS = 30_000;
-const SCREEN_HEIGHT = "lg:h-[calc(100vh-11rem)] lg:min-h-130";
 
 const STATUS_LABELS: Record<string, string> = {
     DRAFT: "Upcoming",
@@ -209,7 +208,7 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
             {(saleError || lotError) && <ErrorRow message={(lotError ?? saleError)!} onRetry={refetch} compact />}
 
             {paused && (
-                <div className="mt-4 flex items-center gap-2 rounded-md bg-amber-50 px-4 py-2.5 text-[13px] text-amber-800">
+                <div className="mt-3 flex shrink-0 items-center gap-2 rounded-md bg-amber-50 px-4 py-2 text-[13px] text-amber-800">
                     <PauseCircle className="h-4 w-4" />
                     Bidding is paused for this auction. Phone bids open again when it resumes.
                 </div>
@@ -225,14 +224,14 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                 }}
             />
 
-            <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="mt-3 grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_300px]">
                 {/* left: the lot, my phone bidder, the ask and the bid button */}
-                <div className={cn("flex min-w-0 flex-col gap-4 overflow-y-auto", SCREEN_HEIGHT)}>
+                <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-y-auto">
                     {!shownLot || !lot ? (
                         <Skeleton compact />
                     ) : (
                         <>
-                            <LotCard lot={lot} />
+                            <LotStrip lot={lot} />
 
                             <PhoneLine
                                 data={shownLot}
@@ -245,25 +244,11 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
 
                             {position ? (
                                 <>
-                                    <CurrentAsk position={position} code={code} />
-                                    {myBidder && (
-                                        <p
-                                            className={cn(
-                                                "-mt-2 rounded-md px-3 py-2 text-center text-[12px] font-medium",
-                                                myBidderLeads ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"
-                                            )}
-                                        >
-                                            {myBidderLeads
-                                                ? `Your phone bidder, Paddle #${myBidder.paddle}, is leading`
-                                                : position.currentBid
-                                                  ? `Your phone bidder, Paddle #${myBidder.paddle}, is not leading — next ask ${money(position.nextBid, code)}`
-                                                  : `No bids yet — opening ask ${money(position.nextBid, code)}`}
-                                        </p>
-                                    )}
+                                    <AskPanel position={position} code={code} myBidder={myBidder} myBidderLeads={myBidderLeads} />
 
-                                    <div>
+                                    <div className="shrink-0">
                                         <p className="text-[12px] font-semibold text-[#414141]">Bid amount</p>
-                                        <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                        <div className="mt-1.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
                                             {(options.length ? options : [null, null, null]).map((option, index) => {
                                                 const selectable = Boolean(option) && !paused;
                                                 const selected = option !== null && option === selectedAmount;
@@ -274,7 +259,7 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                                                         disabled={!selectable}
                                                         onClick={() => option && setPicked(option)}
                                                         className={cn(
-                                                            "flex h-14 flex-col justify-center rounded-[6px] border px-4 text-left transition-colors",
+                                                            "flex h-12 flex-col justify-center rounded-[6px] border px-4 text-left transition-colors",
                                                             selected ? "border-[#7C3AED] bg-purple-50" : "border-[#D9D9D9] bg-white",
                                                             selectable ? "cursor-pointer hover:border-[#7C3AED]" : "cursor-default",
                                                             !option && "opacity-50"
@@ -292,19 +277,21 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                                         </div>
                                     </div>
 
-                                    <Button
-                                        type="button"
-                                        className="h-11 shrink-0 rounded-[6px] bg-[#7C3AED] text-[14px] font-medium text-white hover:bg-[#7C3AED]/90"
-                                        disabled={Boolean(bidBlocked) || busy !== null}
-                                        title={bidBlocked ?? undefined}
-                                        onClick={() => selectedAmount && setConfirm({ amount: selectedAmount })}
-                                    >
-                                        <Hand className="h-4 w-4" />
-                                        {myBidder && selectedAmount
-                                            ? `Place Bid ${money(selectedAmount, code)} for #${myBidder.paddle}`
-                                            : "Place Bid"}
-                                    </Button>
-                                    {bidBlocked && <p className="-mt-2 text-center text-[11px] text-slate-500">{bidBlocked}</p>}
+                                    <div className="shrink-0">
+                                        <Button
+                                            type="button"
+                                            className="h-11 w-full rounded-[6px] bg-[#7C3AED] text-[14px] font-medium text-white hover:bg-[#7C3AED]/90"
+                                            disabled={Boolean(bidBlocked) || busy !== null}
+                                            title={bidBlocked ?? undefined}
+                                            onClick={() => selectedAmount && setConfirm({ amount: selectedAmount })}
+                                        >
+                                            <Hand className="h-4 w-4" />
+                                            {myBidder && selectedAmount
+                                                ? `Place Bid ${money(selectedAmount, code)} for #${myBidder.paddle}`
+                                                : "Place Bid"}
+                                        </Button>
+                                        {bidBlocked && <p className="mt-1 text-center text-[11px] text-slate-500">{bidBlocked}</p>}
+                                    </div>
                                 </>
                             ) : (
                                 <NotLive status={lot.status} canAssign={shownLot.canAssign} hasBidder={Boolean(myBidder)} />
@@ -314,7 +301,7 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                 </div>
 
                 {/* right: the lot's bids and its proxy bids */}
-                <div className={cn("flex min-w-0 flex-col gap-3", SCREEN_HEIGHT)}>
+                <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0">
                     <BidLog bids={shownLot?.bids ?? []} code={code} connected={connected} />
                     {lot && (
                         <ProxyBook
@@ -395,8 +382,9 @@ const applyBids = (prev: PhoneConsoleLot, event: StaffBidEvent): PhoneConsoleLot
 // =====================================================================
 
 const Frame = ({ title, status, lots, children }: { title: string | null; status?: string; lots?: string; children: ReactNode }) => (
-    <div className="mx-8 my-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    // fills the screen under the dashboard header (h-16) and this page's margins (my-6), so nothing scrolls the page
+    <div className="mx-8 my-6 flex flex-col lg:h-[calc(100vh-7rem)] lg:min-h-150">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
             <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[12px] text-[#414141]">
                 <Link href="/dashboard" className="hover:underline">
                     Dashboard
@@ -430,6 +418,102 @@ const Frame = ({ title, status, lots, children }: { title: string | null; status
     </div>
 );
 
+// the lot in one short row: image, number, artist / title, estimate and reserve
+const LotStrip = ({ lot }: { lot: ConsoleLot }) => {
+    const code = lot.currency.code;
+    const estimate = lot.estimateLow || lot.estimateHigh ? `${money(lot.estimateLow, code)} – ${money(lot.estimateHigh, code)}` : "—";
+    return (
+        <section className="flex shrink-0 items-center gap-3 rounded-[8px] border border-[#E5E5E5] bg-white p-2.5">
+            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[4px] bg-[#F3F0E9]">
+                {lot.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={lot.imageUrl} alt={lot.title} className="h-full w-full object-cover" />
+                ) : (
+                    <div className="flex h-full items-center justify-center text-slate-300">
+                        <ImageOff className="h-5 w-5" />
+                    </div>
+                )}
+            </div>
+            <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2">
+                    <span className="text-[14px] font-semibold text-[#7A3D5E]">LOT #{lot.itemNumber}</span>
+                    {lot.category && (
+                        <span className="rounded-[3px] border border-[#F5C26B] bg-[#FFF8E6] px-1.5 text-[9px] font-semibold tracking-wide text-[#D69E2E] uppercase">
+                            {lot.category}
+                        </span>
+                    )}
+                </p>
+                <p className="truncate text-[15px] font-semibold text-[#414141]" title={lot.artistName ?? lot.title}>
+                    {lot.artistName || lot.title}
+                    {lot.artistName && <span className="ml-1.5 text-[12px] font-normal text-[#555555]">{lot.title}</span>}
+                </p>
+            </div>
+            <dl className="hidden shrink-0 gap-5 text-right sm:flex">
+                <div>
+                    <dt className="text-[10px] font-medium text-[#777777]">Estimate</dt>
+                    <dd className="text-[13px] font-semibold text-[#414141] tabular-nums">{estimate}</dd>
+                </div>
+                <div>
+                    <dt className="text-[10px] font-medium text-[#777777]">{lot.reservePrice ? "Reserve / Base" : "Base"}</dt>
+                    <dd className="text-[13px] font-semibold text-[#414141] tabular-nums">
+                        {money(lot.reservePrice ?? lot.startingPrice, code)}
+                    </dd>
+                </div>
+            </dl>
+        </section>
+    );
+};
+
+// the current bid, who leads, and where my phone bidder stands — grows into the free space
+const AskPanel = ({
+    position,
+    code,
+    myBidder,
+    myBidderLeads,
+}: {
+    position: ConsolePosition;
+    code: string;
+    myBidder: BidderRef | null;
+    myBidderLeads: boolean;
+}) => {
+    const leader = position.leader;
+    const hasBid = position.currentBid !== null;
+    return (
+        <section className="flex min-h-36 flex-1 flex-col items-center justify-center rounded-[8px] bg-[#F4F4F4] px-6 py-4 text-center">
+            <p className="text-[12px] font-semibold text-[#555555]">{hasBid ? "Current Highest Bid" : "Opening Ask"}</p>
+            <p
+                key={position.currentBid ?? position.nextBid}
+                className="text-[34px] leading-tight font-bold text-[#414141] tabular-nums animate-in fade-in-0 zoom-in-95 duration-300 xl:text-[40px]"
+            >
+                {money(hasBid ? position.currentBid : position.nextBid, code)}
+            </p>
+            {leader ? (
+                <span className="mt-1 rounded-full border border-[#22C55E] bg-white px-3 py-0.5 text-[12px] font-medium text-[#16A34A]">
+                    Leading: {paddleLabel(leader)}
+                    {leader.paddle && leader.name ? ` · ${leader.name}` : ""} ({sourceBadge(leader.source).label})
+                </span>
+            ) : (
+                <span className="mt-1 rounded-full border border-slate-300 bg-white px-3 py-0.5 text-[12px] text-slate-500">No bids yet</span>
+            )}
+            {hasBid && !position.reserveMet && <span className="mt-1 text-[11px] font-medium text-amber-700">Reserve not met</span>}
+            {myBidder && (
+                <span
+                    className={cn(
+                        "mt-2 rounded-md px-3 py-1 text-[12px] font-medium",
+                        myBidderLeads ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800"
+                    )}
+                >
+                    {myBidderLeads
+                        ? `Your phone bidder, Paddle #${myBidder.paddle}, is leading`
+                        : hasBid
+                          ? `Your phone bidder is not leading — next ask ${money(position.nextBid, code)}`
+                          : `Opening ask ${money(position.nextBid, code)}`}
+                </span>
+            )}
+        </section>
+    );
+};
+
 const ErrorRow = ({ message, onRetry, compact = false }: { message: string; onRetry: () => void; compact?: boolean }) => (
     <div
         className={cn(
@@ -462,7 +546,7 @@ const LotPicker = ({
     const live = sale.lots.find((lot) => lot.uuid === sale.liveLotUuid) ?? null;
     const selected = sale.lots.find((lot) => lot.uuid === selectedUuid) ?? null;
     return (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-[8px] border border-[#E5E5E5] bg-white px-4 py-3">
+        <div className="mt-3 flex shrink-0 flex-wrap items-center gap-3 rounded-[8px] border border-[#E5E5E5] bg-white px-4 py-2">
             <label className="text-[12px] font-semibold text-[#414141]">Lot</label>
             <Select value={selectedUuid} onValueChange={(value) => value && onPick(value)}>
                 <SelectTrigger className="h-9 w-full max-w-md text-[13px]">
@@ -543,7 +627,7 @@ const PhoneLine = ({
     if (mine && !changing) {
         const leading = Boolean(leaderUuid && mine.uuid === leaderUuid);
         return (
-            <section className="flex shrink-0 items-center justify-between gap-3 rounded-[8px] border border-purple-400 bg-purple-50 px-4 py-3">
+            <section className="flex shrink-0 items-center justify-between gap-3 rounded-[8px] border border-purple-400 bg-purple-50 px-4 py-2">
                 <div className="flex min-w-0 items-center gap-3">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-600 text-white">
                         <Phone className="h-4 w-4" />
