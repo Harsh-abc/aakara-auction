@@ -11,12 +11,13 @@ import { useLotCallout } from "@/hooks/useLotCallout";
 import { cn } from "@/lib/utils";
 
 import { BODY, Breadcrumb, BUTTON, BUTTON_INLINE, BUTTON_OUTLINE, BUTTON_SOLID, EYEBROW, PAGE_MAIN } from "../storefront";
-import { auctionHref, isLive, STOREFRONT_STATUS_LABELS } from "./auctionDisplay";
+import { auctionHref, isFinished, isLive, STOREFRONT_STATUS_LABELS } from "./auctionDisplay";
 import { saleCountdown } from "./detail/AuctionDetail";
 import { lotHeading, lotHref } from "./detail/lotDisplay";
 import { LiveAccessComingSoon } from "./LiveAccessComingSoon";
 import { BidDialog } from "./lot/BidDialog";
 import { BidLadder } from "./lot/BidLadder";
+import { AuctionCompleteDialog } from "./lot/AuctionCompleteDialog";
 import { announceLotClosed } from "./lot/LotClosedNotice";
 import { LivePlayer } from "./lot/LivePlayer";
 import { LotPageMessage } from "./lot/LotPageChrome";
@@ -92,6 +93,8 @@ export function LotDetailPage({ auctionUuid, lotUuid }: { auctionUuid: string; l
     const subline = lotRange(lots);
     const liveLot = lots.find((item) => item.status === "ACTIVE") ?? null;
     const showCallout = callout !== null && callout.lotUuid === lot.uuid;
+    // the sale is over (ended by the auctioneer, or every lot has closed): the room locks behind the "concluded" popup
+    const auctionComplete = isFinished(auction) || (lots.length > 0 && roomLot(lots) === null);
 
     // shown while the video isn't playing: the lot on the block, else the next one up (the room follows it)
     const lotPoster = (
@@ -218,6 +221,8 @@ export function LotDetailPage({ auctionUuid, lotUuid }: { auctionUuid: string; l
                 onClose={() => setTarget(null)}
                 onSaved={onSaved}
             />
+
+            {auctionComplete && <AuctionCompleteDialog auctionTitle={auction.title} lotsHref={auctionHref(auction)} />}
         </main>
     );
 }

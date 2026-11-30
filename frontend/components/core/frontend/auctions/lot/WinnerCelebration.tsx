@@ -10,7 +10,7 @@ import type { LotWonNotice } from "@/lib/types/bidding.types"
 import { cn } from "@/lib/utils"
 
 import { BUTTON, BUTTON_OUTLINE, BUTTON_SOLID, EYEBROW } from "../../storefront"
-import { formatMoney, lotHref } from "../detail/lotDisplay"
+import { formatMoney, lotDetailsHref, lotHref } from "../detail/lotDisplay"
 
 // the storefront palette: gold, plum, sale red, ink, cream
 const COLOURS = ["#d0a55d", "#e8c88f", "#673364", "#e42a00", "#0d0d0d", "#fdedd6"]
@@ -172,10 +172,11 @@ export function WinnerCelebration() {
                         </p>
 
                         <div className="mt-6 grid gap-3">
-                            <button type="button" onClick={close} className={cn(BUTTON, BUTTON_SOLID)}>
-                                Continue
-                            </button>
-                            <Link href={lotHref(win.auctionUuid, { uuid: win.lotUuid })} onClick={close} className={cn(BUTTON, BUTTON_OUTLINE)}>
+                            {/* the live room follows the sale on to the lot on the block */}
+                            <Link href={lotHref(win.auctionUuid, { uuid: win.lotUuid })} onClick={close} className={cn(BUTTON, BUTTON_SOLID)}>
+                                View live auction
+                            </Link>
+                            <Link href={lotDetailsHref(win.auctionUuid, { uuid: win.lotUuid })} onClick={close} className={cn(BUTTON, BUTTON_OUTLINE)}>
                                 View lot
                             </Link>
                         </div>
