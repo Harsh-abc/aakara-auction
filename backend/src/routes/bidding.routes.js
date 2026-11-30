@@ -2,6 +2,7 @@ import express from "express";
 
 import {
     assignPhoneBidder,
+    getPhoneAssignments,
     getPhoneConsole,
     getPhoneConsoleLot,
     placePhoneBid,
@@ -68,13 +69,15 @@ biddingRouter.post("/lots/:lotUuid/execute-proxies", authenticate, requireRole("
 // the auctioneer's callouts ("Fair warning", "Going once") to everyone watching
 biddingRouter.post("/lots/:lotUuid/callouts", authenticate, requireRole("SUPER_ADMIN", "ADMIN", "AUCTIONEER"), sendLotCallout);
 
-// PHONE BIDDING CONSOLE — operations put one phone bidder per lot on their line and bid for them
+// PHONE BIDDING CONSOLE — operations bid for the phone bidder a super admin assigned them on each lot
 // (no hammer, no callouts). Mirror PHONE_CONSOLE_ROLES in frontend lib/constants/roles.ts
 const PHONE_CONSOLE_ROLES = ["SUPER_ADMIN", "OPERATIONS"];
 biddingRouter.get("/auctions/:auctionUuid/phone-console", authenticate, requireRole(...PHONE_CONSOLE_ROLES), getPhoneConsole);
 biddingRouter.get("/lots/:lotUuid/phone-console", authenticate, requireRole(...PHONE_CONSOLE_ROLES), getPhoneConsoleLot);
-biddingRouter.put("/lots/:lotUuid/phone-line", authenticate, requireRole(...PHONE_CONSOLE_ROLES), assignPhoneBidder);
-biddingRouter.delete("/lots/:lotUuid/phone-line", authenticate, requireRole(...PHONE_CONSOLE_ROLES), releasePhoneBidder);
 biddingRouter.post("/lots/:lotUuid/phone-bids", authenticate, requireRole(...PHONE_CONSOLE_ROLES), placePhoneBid);
+// PHONE ASSIGNMENTS — super admins map operations users to phone bidders, lot by lot
+biddingRouter.get("/phone-assignments", authenticate, requireRole("SUPER_ADMIN"), getPhoneAssignments);
+biddingRouter.put("/lots/:lotUuid/phone-assignments", authenticate, requireRole("SUPER_ADMIN"), assignPhoneBidder);
+biddingRouter.delete("/lots/:lotUuid/phone-assignments/:operatorUuid", authenticate, requireRole("SUPER_ADMIN"), releasePhoneBidder);
 
 export default biddingRouter;

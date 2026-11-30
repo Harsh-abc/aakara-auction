@@ -94,6 +94,7 @@ model User {
   // Phone Bidding Console: the phone bidder an operations account is on the line with, per lot
   phoneLinesHandled         LotPhoneAssignment[]   @relation("LotPhoneAssignmentOperator")
   phoneLinesAsBidder        LotPhoneAssignment[]   @relation("LotPhoneAssignmentBidder")
+  phoneLinesAssigned        LotPhoneAssignment[]   @relation("LotPhoneAssignmentAssignedBy")
   bidsEntered               Bid[]                  @relation("BidPlacedBy")
 
   @@index([roleId])
@@ -698,19 +699,22 @@ model LotBidder {
   @@map("lot_bidders")
 }
 
-/// Phone Bidding Console: on each lot an operations account (or super admin) is on the
-/// line with one phone bidder at a time, and bids only for them. Another lot can have a
+/// Phone Assignments (super admin): on each lot an operations account is on the line with
+/// one phone bidder, and bids only for them from the Phone Console. Another lot can have a
 /// different bidder, or the same one. A phone bidder is on one line per lot.
 model LotPhoneAssignment {
-  id         BigInt      @id @default(autoincrement())
-  itemId     BigInt
-  operatorId BigInt
-  bidderId   BigInt
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
-  item       AuctionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  operator   User        @relation("LotPhoneAssignmentOperator", fields: [operatorId], references: [id], onDelete: Cascade)
-  bidder     User        @relation("LotPhoneAssignmentBidder", fields: [bidderId], references: [id], onDelete: Cascade)
+  id           BigInt      @id @default(autoincrement())
+  itemId       BigInt
+  operatorId   BigInt
+  bidderId     BigInt
+  // the super admin who made the mapping
+  assignedById BigInt?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  item         AuctionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  operator     User        @relation("LotPhoneAssignmentOperator", fields: [operatorId], references: [id], onDelete: Cascade)
+  bidder       User        @relation("LotPhoneAssignmentBidder", fields: [bidderId], references: [id], onDelete: Cascade)
+  assignedBy   User?       @relation("LotPhoneAssignmentAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
 
   @@unique([itemId, operatorId])
   @@unique([itemId, bidderId])

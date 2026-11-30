@@ -329,13 +329,15 @@ const ROUTES = [
         target: AUCTION,
         view: true,
     }),
-    route("PUT", "/api/bidding/lots/:lotUuid/phone-line", "BIDDING", "PHONE_LINE_ASSIGN", "Put a phone bidder on their line", {
+    route("GET", "/api/bidding/phone-assignments", "BIDDING", "PHONE_ASSIGNMENTS_VIEW", "Viewed the phone assignments", { view: true }),
+    route("PUT", "/api/bidding/lots/:lotUuid/phone-assignments", "BIDDING", "PHONE_ASSIGN", "Assigned a phone bidder to an operations user", {
         target: LOT,
-        failAction: "PHONE_LINE_ASSIGN_FAILED",
-        describe: ({ ok, response }) => (ok && response?.message ? response.message : "Tried to put a phone bidder on their line"),
+        failAction: "PHONE_ASSIGN_FAILED",
+        describe: ({ ok, response }) => (ok && response?.message ? response.message : "Tried to assign a phone bidder to an operations user"),
     }),
-    route("DELETE", "/api/bidding/lots/:lotUuid/phone-line", "BIDDING", "PHONE_LINE_RELEASE", "Freed their phone line for a lot", {
+    route("DELETE", "/api/bidding/lots/:lotUuid/phone-assignments/:operatorUuid", "BIDDING", "PHONE_UNASSIGN", "Removed a phone bidder assignment", {
         target: LOT,
+        describe: ({ ok, response }) => (ok && response?.message ? response.message : "Tried to remove a phone bidder assignment"),
     }),
     route("POST", "/api/bidding/lots/:lotUuid/phone-bids", "BIDDING", "PHONE_BID", "Placed a phone bid", {
         target: LOT,

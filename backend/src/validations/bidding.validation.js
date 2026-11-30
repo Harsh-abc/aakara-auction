@@ -59,9 +59,18 @@ export const placeFloorBidSchema = z.object({
     amount: money("Bid"),
 });
 
-// phone console: the phone bidder put on the caller's line for a lot
+// phone assignments (super admin): which operations user calls which phone bidder on a lot
 export const phoneAssignmentSchema = z.object({
+    operatorUuid: z.uuid({ message: "Pick an operations user" }),
     bidderUuid: z.uuid({ message: "Pick a phone bidder" }),
+});
+
+export const operatorUuidParamSchema = z.object({
+    operatorUuid: z.uuid({ message: "Invalid operations user id" }),
+});
+
+export const phoneAssignmentsQuerySchema = z.object({
+    auctionUuid: optionalUuid("auction"),
 });
 
 // phone console: a bid for the phone bidder on the caller's line

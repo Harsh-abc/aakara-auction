@@ -303,6 +303,31 @@ export interface PhoneConsoleLot {
     myBidder: BidderRef | null
 }
 
+// GET /api/bidding/phone-assignments — super admin maps operations users to phone bidders, lot by lot
+export interface PhoneAssignmentLot {
+    uuid: string
+    itemNumber: string
+    title: string
+    artistName: string | null
+    status: LotStatus
+    canAssign: boolean
+    /** phone bidders verified on the lot (interested ones first) */
+    phoneBidders: { uuid: string; paddle: string; name: string | null; phoneInterest: boolean }[]
+    assignments: {
+        operator: { uuid: string; name: string | null }
+        bidder: BidderRef
+        assignedBy: string | null
+        updatedAt: string
+    }[]
+}
+
+export interface PhoneAssignments {
+    auctions: { uuid: string; title: string; status: AuctionStatus; startTime: string }[]
+    operators: { uuid: string; name: string | null; email: string; active: boolean }[]
+    auction: { uuid: string; title: string; status: AuctionStatus; startTime: string } | null
+    lots: PhoneAssignmentLot[]
+}
+
 // POST /api/bidding/lots/:lotUuid/execute-proxies — hammer step 1
 export interface ExecuteProxiesResult {
     lotUuid: string

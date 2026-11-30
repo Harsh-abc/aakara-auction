@@ -1,0 +1,389 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import toast from "react-hot-toast"
+import { ArrowRight, Loader2, Phone, PhoneCall, Search, X } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useAppSelector } from "@/hooks/redux"
+import { getErrorMessage } from "@/lib/apiError"
+import { AUCTION_STATUS_LABELS } from "@/lib/constants/auctionStatus"
+import type { PhoneAssignmentLot, PhoneAssignments as PhoneAssignmentsData } from "@/lib/types/bidding.types"
+import { cn } from "@/lib/utils"
+import { assignPhoneBidder, getPhoneAssignments, removePhoneAssignment } from "@/services/operations/bidding.api"
+
+import { DASHBOARD_TIME_ZONE, PanelMessage } from "../home/dashboardUi"
+
+const day = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: DASHBOARD_TIME_ZONE })
+
+const LOT_STATUS_LABELS: Record<string, string> = {
+    DRAFT: "Upcoming",
+    SCHEDULED: "Upcoming",
+    ACTIVE: "Live",
+    SOLD: "Sold",
+    UNSOLD: "Unsold",
+    PASSED: "Passed",
+    WITHDRAWN: "Withdrawn",
+}
+
+type Filter = "with-phone" | "all"
+
+// Super admin: for each lot of an auction, which operations user calls which phone bidder.
+// Each operations user then sees their phone bidder for the lot on the Phone Console and bids for them.
+export function PhoneAssignments() {
+    const token = useAppSelector((state) => state.auth.accessToken)
+    const [auctionUuid, setAuctionUuid] = useState<string | null>(null)
+    const [data, setData] = useState<PhoneAssignmentsData | null>(null)
+    const [error, setError] = useState<string | null>(null)
+    const [reload, setReload] = useState(0)
+    const [filter, setFilter] = useState<Filter>("with-phone")
+    const [search, setSearch] = useState("")
+    // loading until the read for the current auction + reload has come back
+    const requestKey = `${auctionUuid ?? ""}|${reload}`
+    const [loadedKey, setLoadedKey] = useState<string | null>(null)
+    const loading = loadedKey !== requestKey
+
+    useEffect(() => {
+        if (!token) return
+        let cancelled = false
+        getPhoneAssignments(auctionUuid, token)
+            .then((result) => {
+                if (cancelled) return
+                setData(result)
+                setError(null)
+            })
+            .catch((err) => !cancelled && setError(getErrorMessage(err, "Could not load the phone assignments")))
+            .finally(() => !cancelled && setLoadedKey(requestKey))
+        return () => {
+            cancelled = true
+        }
+    }, [token, auctionUuid, reload, requestKey])
+
+    const refresh = () => setReload((n) => n + 1)
+
+    if (!data) {
+        return error ? (
+            <PanelMessage>
+                <span className="text-red-600">{error}</span>
+                <Button type="button" variant="outline" className="ml-3 h-8 text-xs" onClick={refresh}>
+                    Retry
+                </Button>
+            </PanelMessage>
+        ) : (
+            <div className="h-80 animate-pulse rounded-lg bg-slate-100" />
+        )
+    }
+
+    if (!data.auction) {
+        return <PanelMessage>There are no upcoming or running auctions to assign phone bidders for.</PanelMessage>
+    }
+
+    const q = search.trim().replace(/^#/, "").toLowerCase()
+    const lots = data.lots.filter(
+        (lot) =>
+            (filter === "all" || lot.phoneBidders.length > 0 || lot.assignments.length > 0) &&
+            (!q ||
+                lot.itemNumber.toLowerCase().startsWith(q) ||
+                lot.title.toLowerCase().includes(q) ||
+                lot.artistName?.toLowerCase().includes(q) ||
+                lot.phoneBidders.some((b) => b.paddle.toLowerCase().startsWith(q) || b.name?.toLowerCase().includes(q)))
+    )
+    const assignedCount = data.lots.reduce((sum, lot) => sum + lot.assignments.length, 0)
+    const withPhone = data.lots.filter((lot) => lot.phoneBidders.length > 0).length
+    const activeOperators = data.operators.filter((op) => op.active)
+
+    return (
+        <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
+                <label className="text-[12px] font-semibold text-[#414141]">Auction</label>
+                <Select value={data.auction.uuid} onValueChange={(value) => value && setAuctionUuid(value)}>
+                    <SelectTrigger className="h-9 w-full max-w-md text-[13px]">
+                        <SelectValue>{data.auction.title}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent className="max-h-80">
+                        {data.auctions.map((auction) => (
+                            <SelectItem key={auction.uuid} value={auction.uuid} className="text-[13px]">
+                                <span className="max-w-64 truncate">{auction.title}</span>
+                                <span className="text-[11px] text-slate-500">
+                                    {AUCTION_STATUS_LABELS[auction.status] ?? auction.status} · {day.format(new Date(auction.startTime))}
+                                </span>
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+                {loading && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+                <span className="ml-auto flex flex-wrap gap-2 text-[12px] text-slate-600">
+                    <Stat label="Lots with phone bidders" value={`${withPhone} / ${data.lots.length}`} />
+                    <Stat label="Assignments" value={String(assignedCount)} />
+                    <Stat label="Operations users" value={String(activeOperators.length)} />
+                </span>
+            </div>
+
+            {data.operators.length === 0 && (
+                <p className="rounded-md bg-amber-50 px-4 py-2.5 text-[13px] text-amber-800">
+                    There are no Operations users yet. Give a team member the Operations role on Settings → Team to assign phone bidders
+                    to them.
+                </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+                <div className="relative w-full max-w-sm">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <Input
+                        placeholder="Lot number, title, paddle or bidder"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        className="h-9 bg-white pl-9 text-[13px]"
+                    />
+                </div>
+                <div role="tablist" className="flex gap-1 rounded-md bg-slate-100 p-0.5 text-[12px]">
+                    {(
+                        [
+                            ["with-phone", "Lots with phone bidders"],
+                            ["all", "All lots"],
+                        ] as const
+                    ).map(([value, label]) => (
+                        <button
+                            key={value}
+                            type="button"
+                            role="tab"
+                            aria-selected={filter === value}
+                            onClick={() => setFilter(value)}
+                            className={cn(
+                                "cursor-pointer rounded px-2.5 py-1 font-medium transition-colors",
+                                filter === value ? "bg-white text-[#414141] shadow-sm" : "text-slate-500 hover:text-[#414141]"
+                            )}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            {lots.length === 0 ? (
+                <PanelMessage>
+                    {filter === "with-phone" && !q
+                        ? "No lot in this auction has a verified phone bidder yet. Mark bidders as phone bidders on their user page and verify them for the lots."
+                        : "No lots match."}
+                </PanelMessage>
+            ) : (
+                <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                    <table className="w-full min-w-225 text-left text-[12px]">
+                        <thead className="bg-[#F6F6F7] text-[11px] font-semibold text-slate-700">
+                            <tr>
+                                <th className="px-4 py-2.5">Lot</th>
+                                <th className="px-3 py-2.5">Phone bidders</th>
+                                <th className="px-3 py-2.5">Assigned (Operations → Phone bidder)</th>
+                                <th className="px-4 py-2.5">Assign</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 align-top text-slate-700">
+                            {lots.map((lot) => (
+                                <LotRow key={lot.uuid} lot={lot} operators={activeOperators} token={token} onChanged={refresh} />
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </div>
+    )
+}
+
+const Stat = ({ label, value }: { label: string; value: string }) => (
+    <span className="rounded-full bg-slate-100 px-2.5 py-0.5">
+        {label}: <span className="font-semibold text-[#414141]">{value}</span>
+    </span>
+)
+
+function LotRow({
+    lot,
+    operators,
+    token,
+    onChanged,
+}: {
+    lot: PhoneAssignmentLot
+    operators: PhoneAssignmentsData["operators"]
+    token: string | null
+    onChanged: () => void
+}) {
+    const [operatorUuid, setOperatorUuid] = useState<string | null>(null)
+    const [bidderUuid, setBidderUuid] = useState<string | null>(null)
+    const [busy, setBusy] = useState<string | null>(null) // "assign" or the operator uuid being removed
+
+    const lineOfBidder = new Map(lot.assignments.map((a) => [a.bidder.uuid, a]))
+    const lineOfOperator = new Map(lot.assignments.map((a) => [a.operator.uuid, a]))
+    const operator = operators.find((op) => op.uuid === operatorUuid) ?? null
+    const bidder = lot.phoneBidders.find((b) => b.uuid === bidderUuid) ?? null
+    const replacing = operatorUuid ? lineOfOperator.get(operatorUuid) : undefined
+
+    const assign = async () => {
+        if (!operatorUuid || !bidderUuid) return
+        setBusy("assign")
+        try {
+            const res = await assignPhoneBidder(lot.uuid, operatorUuid, bidderUuid, token)
+            toast.success(res.message)
+            setOperatorUuid(null)
+            setBidderUuid(null)
+            onChanged()
+        } catch (err) {
+            toast.error(getErrorMessage(err, "Couldn't assign the phone bidder"))
+        } finally {
+            setBusy(null)
+        }
+    }
+
+    const remove = async (opUuid: string) => {
+        setBusy(opUuid)
+        try {
+            const res = await removePhoneAssignment(lot.uuid, opUuid, token)
+            toast.success(res.message)
+            onChanged()
+        } catch (err) {
+            toast.error(getErrorMessage(err, "Couldn't remove the assignment"))
+        } finally {
+            setBusy(null)
+        }
+    }
+
+    return (
+        <tr>
+            <td className="w-64 px-4 py-3">
+                <p className="flex items-center gap-2">
+                    <span className="font-semibold text-[#7A3D5E]">Lot #{lot.itemNumber}</span>
+                    <span
+                        className={cn(
+                            "rounded px-1.5 text-[10px] font-medium uppercase",
+                            lot.status === "ACTIVE" ? "bg-[#E4F7F0] text-[#00865A]" : "bg-slate-100 text-slate-500"
+                        )}
+                    >
+                        {LOT_STATUS_LABELS[lot.status] ?? lot.status}
+                    </span>
+                </p>
+                <p className="truncate text-[13px] font-medium text-[#414141]" title={lot.artistName ?? lot.title}>
+                    {lot.artistName || lot.title}
+                </p>
+                {lot.artistName && <p className="truncate text-[11px] text-slate-500">{lot.title}</p>}
+            </td>
+
+            <td className="w-56 px-3 py-3">
+                {lot.phoneBidders.length === 0 ? (
+                    <span className="text-slate-400">None verified</span>
+                ) : (
+                    <div className="flex flex-wrap gap-1">
+                        {lot.phoneBidders.map((b) => (
+                            <span
+                                key={b.uuid}
+                                title={[b.name, b.phoneInterest ? "Interested in this lot" : null].filter(Boolean).join(" · ")}
+                                className={cn(
+                                    "inline-flex items-center gap-0.5 rounded-[4px] border px-1.5 py-0.5 text-[11px] font-semibold",
+                                    lineOfBidder.has(b.uuid)
+                                        ? "border-purple-500 bg-purple-100 text-purple-800"
+                                        : "border-purple-200 bg-white text-purple-700"
+                                )}
+                            >
+                                <Phone className="h-2.5 w-2.5" />#{b.paddle}
+                                {b.phoneInterest && <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-purple-500" />}
+                            </span>
+                        ))}
+                    </div>
+                )}
+            </td>
+
+            <td className="px-3 py-3">
+                {lot.assignments.length === 0 ? (
+                    <span className="text-slate-400">Not assigned</span>
+                ) : (
+                    <ul className="flex flex-col gap-1.5">
+                        {lot.assignments.map((a) => (
+                            <li
+                                key={a.operator.uuid}
+                                className="flex items-center gap-2 rounded-md border border-purple-200 bg-purple-50/60 px-2 py-1"
+                                title={a.assignedBy ? `Assigned by ${a.assignedBy}` : undefined}
+                            >
+                                <PhoneCall className="h-3.5 w-3.5 shrink-0 text-purple-600" />
+                                <span className="truncate font-medium text-[#414141]">{a.operator.name ?? "Operations user"}</span>
+                                <ArrowRight className="h-3 w-3 shrink-0 text-slate-400" />
+                                <span className="truncate">
+                                    <span className="font-semibold text-purple-700">#{a.bidder.paddle}</span>{" "}
+                                    <span className="text-slate-600">{a.bidder.name}</span>
+                                </span>
+                                {lot.canAssign && (
+                                    <button
+                                        type="button"
+                                        aria-label={`Remove ${a.operator.name ?? "operator"}'s assignment`}
+                                        disabled={busy !== null}
+                                        onClick={() => remove(a.operator.uuid)}
+                                        className="ml-auto cursor-pointer rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-default"
+                                    >
+                                        {busy === a.operator.uuid ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+                                    </button>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </td>
+
+            <td className="w-90 px-4 py-3">
+                {!lot.canAssign ? (
+                    <span className="text-slate-400">Lot closed</span>
+                ) : lot.phoneBidders.length === 0 ? (
+                    <span className="text-slate-400">No phone bidders to assign</span>
+                ) : (
+                    <div className="flex flex-col gap-1.5">
+                        <div className="flex gap-2">
+                            <Select value={operatorUuid} onValueChange={(value) => setOperatorUuid(value)}>
+                                <SelectTrigger className="h-8 min-w-0 flex-1 text-[12px]">
+                                    <SelectValue>{operator ? operator.name ?? operator.email : "Operations user"}</SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {operators.map((op) => (
+                                        <SelectItem key={op.uuid} value={op.uuid} className="text-[12px]">
+                                            {op.name ?? op.email}
+                                            {lineOfOperator.has(op.uuid) && (
+                                                <span className="text-[10px] text-purple-600">· has #{lineOfOperator.get(op.uuid)!.bidder.paddle}</span>
+                                            )}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <Select value={bidderUuid} onValueChange={(value) => setBidderUuid(value)}>
+                                <SelectTrigger className="h-8 min-w-0 flex-1 text-[12px]">
+                                    <SelectValue>{bidder ? `#${bidder.paddle} ${bidder.name ?? ""}` : "Phone bidder"}</SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {lot.phoneBidders.map((b) => {
+                                        const taken = lineOfBidder.get(b.uuid)
+                                        const elsewhere = Boolean(taken && taken.operator.uuid !== operatorUuid)
+                                        return (
+                                            <SelectItem key={b.uuid} value={b.uuid} disabled={elsewhere} className="text-[12px]">
+                                                <span className="font-semibold text-purple-700">#{b.paddle}</span>
+                                                <span>{b.name}</span>
+                                                {elsewhere && <span className="text-[10px] text-slate-500">· with {taken!.operator.name}</span>}
+                                            </SelectItem>
+                                        )
+                                    })}
+                                </SelectContent>
+                            </Select>
+                            <Button
+                                type="button"
+                                className="h-8 bg-[#7C3AED] px-3 text-[12px] text-white hover:bg-[#7C3AED]/90"
+                                disabled={!operatorUuid || !bidderUuid || busy !== null || replacing?.bidder.uuid === bidderUuid}
+                                onClick={assign}
+                            >
+                                {busy === "assign" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Assign"}
+                            </Button>
+                        </div>
+                        {replacing && replacing.bidder.uuid !== bidderUuid && (
+                            <p className="text-[10px] text-amber-700">
+                                Replaces #{replacing.bidder.paddle} — an operations user has one phone bidder per lot
+                            </p>
+                        )}
+                    </div>
+                )}
+            </td>
+        </tr>
+    )
+}

@@ -24,6 +24,7 @@ import {
   MonitorPlay,
   Palette,
   Phone,
+  PhoneCall,
   Settings,
   ShoppingBag,
   Truck,
@@ -279,6 +280,8 @@ const data = {
     { title: "Bidders", url: "/dashboard/bidders", icon: <HandCoins /> },
     // bidder accounts a super admin created — register them for an auction (paddle) from here
     { title: "Added Bidders", url: "/dashboard/added-bidders", icon: <UserPlus /> },
+    // super admin: which operations user calls which phone bidder, lot by lot
+    { title: "Phone Assignments", url: "/dashboard/phone-assignments", icon: <PhoneCall /> },
     // { title: "Orders", url: "/dashboard/orders", icon: <ShoppingBag /> },
     // { title: "Payment", url: "/dashboard/payment", icon: <CreditCard /> },
     // { title: "Shipping", url: "/dashboard/shipping", icon: <Truck /> },

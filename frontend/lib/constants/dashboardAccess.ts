@@ -48,7 +48,7 @@ const PAGE_RULES: { path: RegExp; roles: Role[] }[] = [
     // live video studio (header "Go live" button) — the roles that can host in the API
     { path: /^\/dashboard\/go-live(\/|$)/, roles: [SA, "ADMIN", "AUCTIONEER"] },
 
-    // Artworks, User, Bidders, Settings and anything new: no rule → super admin only
+    // Artworks, User, Bidders, Added Bidders, Phone Assignments, Settings and anything new: no rule → super admin only
 ]
 
 // Manage Bidders is shown again (to the roles in PAGE_RULES). Set to true to hide its pages and

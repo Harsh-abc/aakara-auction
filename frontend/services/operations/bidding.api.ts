@@ -11,6 +11,7 @@ import type {
     BidderRef,
     LotCallout,
     MyLotStanding,
+    PhoneAssignments,
     PhoneConsole,
     PhoneConsoleLot,
 } from "@/lib/types/bidding.types"
@@ -26,8 +27,9 @@ const {
     LOT_CALLOUT_API,
     PHONE_CONSOLE_API,
     PHONE_CONSOLE_LOT_API,
-    PHONE_LINE_API,
     PHONE_BID_API,
+    PHONE_ASSIGNMENTS_API,
+    LOT_PHONE_ASSIGNMENTS_API,
 } = biddingEndPoints
 const { HAMMER_LOT_API } = auctionEndPoints
 
@@ -133,19 +135,36 @@ export async function getPhoneConsoleLot(lotUuid: string, token: string | null):
     return response.data.data
 }
 
-// phone console: put a phone bidder on your line for the lot (one at a time)
+// phone assignments (super admin): an auction's lots, phone bidders, operations users and the mapping
+export async function getPhoneAssignments(auctionUuid: string | null, token: string | null): Promise<PhoneAssignments> {
+    const url = auctionUuid ? `${PHONE_ASSIGNMENTS_API}?auctionUuid=${encodeURIComponent(auctionUuid)}` : PHONE_ASSIGNMENTS_API
+    const response = await apiConnector({ method: "GET", url, header: authHeader(token) })
+    return response.data.data
+}
+
+// phone assignments: put a phone bidder on an operations user's line for a lot (replaces theirs)
 export async function assignPhoneBidder(
     lotUuid: string,
+    operatorUuid: string,
     bidderUuid: string,
     token: string | null
-): Promise<{ message: string; data: { lotUuid: string; bidder: BidderRef } }> {
-    const response = await apiConnector({ method: "PUT", url: PHONE_LINE_API(lotUuid), body: { bidderUuid }, header: authHeader(token) })
+): Promise<{ message: string; data: { lotUuid: string; operator: BidderRef; bidder: BidderRef } }> {
+    const response = await apiConnector({
+        method: "PUT",
+        url: LOT_PHONE_ASSIGNMENTS_API(lotUuid),
+        body: { operatorUuid, bidderUuid },
+        header: authHeader(token),
+    })
     return { message: response.data.message, data: response.data.data }
 }
 
-// phone console: free your line for the lot
-export async function releasePhoneBidder(lotUuid: string, token: string | null): Promise<{ message: string }> {
-    const response = await apiConnector({ method: "DELETE", url: PHONE_LINE_API(lotUuid), header: authHeader(token) })
+// phone assignments: remove an operations user's phone bidder for a lot
+export async function removePhoneAssignment(lotUuid: string, operatorUuid: string, token: string | null): Promise<{ message: string }> {
+    const response = await apiConnector({
+        method: "DELETE",
+        url: `${LOT_PHONE_ASSIGNMENTS_API(lotUuid)}/${operatorUuid}`,
+        header: authHeader(token),
+    })
     return { message: response.data.message }
 }
 

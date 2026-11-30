@@ -3,19 +3,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { AlertTriangle, Bot, ChevronRight, Hand, ImageOff, Loader2, PauseCircle, Phone, PhoneOff, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ChevronRight, Hand, ImageOff, Loader2, PauseCircle, Phone, PhoneOff, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NetworkBanner } from "@/components/common/NetworkBanner";
 import { useAppSelector } from "@/hooks/redux";
 import { useAuctionChannel } from "@/hooks/useAuctionChannel";
 import { getErrorMessage } from "@/lib/apiError";
-import type { BidderRef, ConsoleLot, ConsolePosition, PhoneBidderOption, PhoneConsole as PhoneConsoleData, PhoneConsoleLot, StaffBidEvent } from "@/lib/types/bidding.types";
+import type { BidderRef, ConsoleLot, ConsolePosition,PhoneConsole as PhoneConsoleData, PhoneConsoleLot, StaffBidEvent } from "@/lib/types/bidding.types";
 import { cn } from "@/lib/utils";
-import { assignPhoneBidder, getPhoneConsole, getPhoneConsoleLot, placePhoneBid, releasePhoneBidder } from "@/services/operations/bidding.api";
+import { getPhoneConsole, getPhoneConsoleLot, placePhoneBid } from "@/services/operations/bidding.api";
 
 import { BidLog } from "./AuctionConsole";
 import ProxyBook from "./ProxyBook";
@@ -53,7 +52,7 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
     const [pickedLot, setPickedLot] = useState<string | null>(null);
     const [picked, setPicked] = useState<string | null>(null);
     const [confirm, setConfirm] = useState<{ amount: string } | null>(null);
-    const [busy, setBusy] = useState<"bid" | "assign" | "release" | null>(null);
+    const [busy, setBusy] = useState<"bid" | null>(null);
 
     const selectedUuid =
         pickedLot ?? sale?.liveLotUuid ?? sale?.lots.find((lot) => lot.canAssign)?.uuid ?? sale?.lots[0]?.uuid ?? null;
@@ -125,34 +124,6 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
     );
 
     // ---------------- actions ----------------
-
-    const assign = async (bidder: PhoneBidderOption) => {
-        if (!lotData) return;
-        setBusy("assign");
-        try {
-            const res = await assignPhoneBidder(lotData.lot.uuid, bidder.uuid!, token);
-            toast.success(res.message);
-        } catch (err) {
-            toast.error(getErrorMessage(err, "Couldn't assign the phone bidder"));
-        } finally {
-            setBusy(null);
-            refetch();
-        }
-    };
-
-    const release = async () => {
-        if (!lotData) return;
-        setBusy("release");
-        try {
-            const res = await releasePhoneBidder(lotData.lot.uuid, token);
-            toast.success(res.message);
-        } catch (err) {
-            toast.error(getErrorMessage(err, "Couldn't free the line"));
-        } finally {
-            setBusy(null);
-            refetch();
-        }
-    };
 
     const submitBid = async (amount: string) => {
         if (!lotData) return;
@@ -233,14 +204,7 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                         <>
                             <LotStrip lot={lot} />
 
-                            <PhoneLine
-                                data={shownLot}
-                                code={code}
-                                busy={busy}
-                                leaderUuid={position?.leader?.uuid ?? null}
-                                onAssign={assign}
-                                onRelease={release}
-                            />
+                            <PhoneLine data={shownLot} code={code} leaderUuid={position?.leader?.uuid ?? null} />
 
                             {position ? (
                                 <>
@@ -589,185 +553,52 @@ const LotPicker = ({
             {live && following && (
                 <span className="text-[11px] text-slate-500">Following the live lot — the next one opens here when it starts</span>
             )}
-            {!live && <span className="text-[11px] text-slate-500">No lot is live right now — line up phone bidders for the lots ahead</span>}
+            {!live && <span className="text-[11px] text-slate-500">No lot is live right now — lots marked ☎ have a phone bidder assigned to you</span>}
         </div>
     );
 };
 
-// the phone bidder on my line for the lot, or the list to pick one from
-const PhoneLine = ({
-    data,
-    code,
-    busy,
-    leaderUuid,
-    onAssign,
-    onRelease,
-}: {
-    data: PhoneConsoleLot;
-    code: string;
-    busy: "bid" | "assign" | "release" | null;
-    leaderUuid: string | null;
-    onAssign: (bidder: PhoneBidderOption) => void;
-    onRelease: () => void;
-}) => {
-    const [changing, setChanging] = useState(false);
-    const [query, setQuery] = useState("");
+// the phone bidder a super admin assigned to me for this lot (set on Phone Assignments)
+const PhoneLine = ({ data, code, leaderUuid }: { data: PhoneConsoleLot; code: string; leaderUuid: string | null }) => {
     const mine = data.myBidder;
     const mineRow = data.phoneBidders.find((bidder) => bidder.line?.mine) ?? null;
 
-    // a new lot or a new assignment closes the picker
-    const [seen, setSeen] = useState(`${data.lot.uuid}|${mine?.uuid ?? ""}`);
-    const now = `${data.lot.uuid}|${mine?.uuid ?? ""}`;
-    if (seen !== now) {
-        setSeen(now);
-        setChanging(false);
-        setQuery("");
-    }
-
-    if (mine && !changing) {
-        const leading = Boolean(leaderUuid && mine.uuid === leaderUuid);
+    if (!mine) {
         return (
-            <section className="flex shrink-0 items-center justify-between gap-3 rounded-[8px] border border-purple-400 bg-purple-50 px-4 py-2">
-                <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-600 text-white">
-                        <Phone className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0">
-                        <p className="text-[10px] font-medium tracking-wide text-purple-700 uppercase">On your line · Lot #{data.lot.itemNumber}</p>
-                        <p className="truncate text-[15px] font-semibold text-[#414141]">
-                            Paddle #{mine.paddle} <span className="font-normal text-slate-600">· {mine.name ?? "Phone bidder"}</span>
-                        </p>
-                        {mineRow?.proxyMax && <p className="text-[11px] text-[#7b365d]">Also has a proxy up to {money(mineRow.proxyMax, code)}</p>}
-                    </div>
-                    {leading && (
-                        <span className="rounded-[3px] bg-emerald-100 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-emerald-700 uppercase">
-                            Leading
-                        </span>
-                    )}
+            <section className="flex shrink-0 items-center gap-3 rounded-[8px] border border-dashed border-purple-300 bg-purple-50/50 px-4 py-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-500">
+                    <PhoneOff className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-purple-800">No phone bidder assigned to you · Lot #{data.lot.itemNumber}</p>
+                    <p className="text-[11px] text-purple-700/80">
+                        A super admin assigns phone bidders to operations users lot by lot on Phone Assignments. Pick another lot above,
+                        or ask them to assign you one.
+                    </p>
                 </div>
-                {data.canAssign && (
-                    <div className="flex shrink-0 gap-2">
-                        <Button type="button" variant="outline" className="h-8 text-[12px]" disabled={busy !== null} onClick={() => setChanging(true)}>
-                            Change
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            className="h-8 gap-1 text-[12px] text-red-600 hover:text-red-700"
-                            disabled={busy !== null}
-                            onClick={onRelease}
-                        >
-                            {busy === "release" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PhoneOff className="h-3.5 w-3.5" />}
-                            Free line
-                        </Button>
-                    </div>
-                )}
             </section>
         );
     }
 
-    const q = query.trim().replace(/^#/, "").toLowerCase();
-    const shown = data.phoneBidders.filter(
-        (bidder) => !q || bidder.paddle.toLowerCase().startsWith(q) || bidder.name?.toLowerCase().includes(q)
-    );
-
+    const leading = Boolean(leaderUuid && mine.uuid === leaderUuid);
     return (
-        <section className="flex shrink-0 flex-col rounded-[8px] border border-purple-300 bg-purple-50/60 p-3">
-            <div className="flex items-start justify-between gap-2 px-1 pb-2">
-                <div>
-                    <p className="flex items-center gap-1.5 text-[13px] font-semibold text-purple-800">
-                        <Phone className="h-3.5 w-3.5" />
-                        {mine ? "Change your phone bidder" : "Assign a phone bidder"} · Lot #{data.lot.itemNumber}
+        <section className="flex shrink-0 items-center justify-between gap-3 rounded-[8px] border border-purple-400 bg-purple-50 px-4 py-2">
+            <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-600 text-white">
+                    <Phone className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                    <p className="text-[10px] font-medium tracking-wide text-purple-700 uppercase">Assigned to you · Lot #{data.lot.itemNumber}</p>
+                    <p className="truncate text-[15px] font-semibold text-[#414141]">
+                        Paddle #{mine.paddle} <span className="font-normal text-slate-600">· {mine.name ?? "Phone bidder"}</span>
                     </p>
-                    <p className="text-[10px] text-purple-700/80">
-                        One phone bidder on your line per lot. Only phone bidders verified on this lot are listed.
-                    </p>
+                    {mineRow?.proxyMax && <p className="text-[11px] text-[#7b365d]">Also has a proxy up to {money(mineRow.proxyMax, code)}</p>}
                 </div>
-                {mine && (
-                    <Button type="button" variant="ghost" className="h-7 text-[12px]" onClick={() => setChanging(false)}>
-                        Cancel
-                    </Button>
-                )}
             </div>
-
-            {!data.canAssign ? (
-                <p className="rounded-[6px] bg-white px-3 py-4 text-center text-[12px] text-slate-500">
-                    This lot has closed — phone bidders can&apos;t be assigned to it.
-                </p>
-            ) : data.phoneBidders.length === 0 ? (
-                <p className="rounded-[6px] bg-white px-3 py-4 text-center text-[12px] text-slate-500">
-                    No phone bidders are verified on this lot. Mark bidders as phone bidders on their user page and verify them for
-                    the lot.
-                </p>
-            ) : (
-                <>
-                    {data.phoneBidders.length > 6 && (
-                        <div className="relative mb-2">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                            <Input
-                                value={query}
-                                onChange={(e) => setQuery(e.target.value)}
-                                placeholder="Paddle number or name"
-                                className="h-9 bg-white pl-9 text-[13px]"
-                            />
-                        </div>
-                    )}
-                    <div className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                        {shown.map((bidder) => {
-                            const elsewhere = bidder.line && !bidder.line.mine;
-                            const isMine = bidder.line?.mine;
-                            return (
-                                <button
-                                    key={bidder.uuid ?? bidder.paddle}
-                                    type="button"
-                                    disabled={Boolean(elsewhere) || Boolean(isMine) || busy !== null}
-                                    onClick={() => onAssign(bidder)}
-                                    title={elsewhere ? `On ${bidder.line?.operator ?? "another"}'s line` : undefined}
-                                    className={cn(
-                                        "flex min-w-0 flex-col rounded-[8px] border px-3 py-2 text-left transition-colors",
-                                        elsewhere
-                                            ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"
-                                            : isMine
-                                              ? "border-purple-600 bg-purple-100"
-                                              : "cursor-pointer border-purple-200 bg-white hover:border-purple-500"
-                                    )}
-                                >
-                                    <span className="flex items-center justify-between gap-2">
-                                        <span className="flex items-center gap-1 text-[13px] font-semibold text-purple-700">
-                                            <Phone className="h-3 w-3" />#{bidder.paddle}
-                                        </span>
-                                        {bidder.proxyMax && <Bot className="h-3.5 w-3.5 text-[#7b365d]" />}
-                                    </span>
-                                    <span className="truncate text-[12px] text-slate-600" title={bidder.name ?? undefined}>
-                                        {bidder.name ?? "Phone bidder"}
-                                    </span>
-                                    {bidder.phoneInterest && (
-                                        <span className="mt-0.5 text-[10px] font-semibold text-purple-700">Interested in this lot</span>
-                                    )}
-                                    {bidder.proxyMax && (
-                                        <span className="mt-0.5 text-[10px] text-[#7b365d]">Proxy up to {money(bidder.proxyMax, code)}</span>
-                                    )}
-                                    {elsewhere && (
-                                        <span className="mt-0.5 truncate text-[10px] text-slate-500">
-                                            On {bidder.line?.operator ?? "another"}&apos;s line
-                                        </span>
-                                    )}
-                                    {isMine && <span className="mt-0.5 text-[10px] font-semibold text-purple-700">On your line</span>}
-                                </button>
-                            );
-                        })}
-                        {shown.length === 0 && (
-                            <p className="col-span-full rounded-[6px] bg-white px-3 py-4 text-center text-[12px] text-slate-500">
-                                No phone bidder matches that paddle or name
-                            </p>
-                        )}
-                    </div>
-                    {busy === "assign" && (
-                        <p className="mt-2 flex items-center gap-1.5 text-[11px] text-purple-700">
-                            <Loader2 className="h-3 w-3 animate-spin" /> Assigning…
-                        </p>
-                    )}
-                </>
+            {leading && (
+                <span className="shrink-0 rounded-[3px] bg-emerald-100 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-emerald-700 uppercase">
+                    Leading
+                </span>
             )}
         </section>
     );
@@ -781,8 +612,8 @@ const NotLive = ({ status, canAssign, hasBidder }: { status: string; canAssign: 
         <p className="mt-2 max-w-md text-[13px] leading-6 text-gray-500">
             {canAssign
                 ? hasBidder
-                    ? "Your phone bidder is lined up. The bid button appears here once the auctioneer starts the lot."
-                    : "Line up the phone bidder you'll be calling for this lot. You can bid once the auctioneer starts it."
+                    ? "Your phone bidder is assigned. The bid button appears here once the auctioneer starts the lot."
+                    : "No phone bidder is assigned to you for this lot yet. You can bid once one is assigned and the auctioneer starts it."
                 : "Bidding on this lot is over. Pick another lot above."}
         </p>
     </div>

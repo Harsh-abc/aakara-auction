@@ -90,9 +90,11 @@ export const biddingEndPoints = {
     EXECUTE_PROXIES_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/execute-proxies`,
     LOT_CALLOUT_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/callouts`,
     // phone bidding console (operations / super admin)
+    // phone assignments (super admin): operations user → phone bidder, lot by lot
+    PHONE_ASSIGNMENTS_API: `${BASE_URL}/api/bidding/phone-assignments`,
+    LOT_PHONE_ASSIGNMENTS_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/phone-assignments`,
     PHONE_CONSOLE_API: (auctionUuid: string) => `${BASE_URL}/api/bidding/auctions/${auctionUuid}/phone-console`,
     PHONE_CONSOLE_LOT_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/phone-console`,
-    PHONE_LINE_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/phone-line`,
     PHONE_BID_API: (lotUuid: string) => `${BASE_URL}/api/bidding/lots/${lotUuid}/phone-bids`,
     // proxy bids page (super admin / admin)
     PROXY_BIDS_API: `${BASE_URL}/api/bidding/proxy-bids`,

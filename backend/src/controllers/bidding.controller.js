@@ -5,6 +5,7 @@ import {
     executeProxiesService,
     getAuctionActivityService,
     getAuctionConsoleService,
+    getPhoneAssignmentsService,
     getPhoneConsoleLotService,
     getPhoneConsoleService,
     placePhoneBidService,
@@ -22,7 +23,9 @@ import { auctionUuidParamSchema, lotUuidParamSchema } from "../validations/aucti
 import {
     bidderUuidParamSchema,
     lotCalloutSchema,
+    operatorUuidParamSchema,
     phoneAssignmentSchema,
+    phoneAssignmentsQuerySchema,
     placeBidSchema,
     placeFloorBidSchema,
     placePhoneBidSchema,
@@ -191,10 +194,8 @@ export const placeFloorBid = async (req, res) => {
 // -----------------------------------------------------------------
 // PHONE BIDDING CONSOLE (operations / super admin)
 // GET    /api/bidding/auctions/:auctionUuid/phone-console   the sale's lots + who's on my line for each
-// GET    /api/bidding/lots/:lotUuid/phone-console           one lot: position, bids, phone bidders
-// PUT    /api/bidding/lots/:lotUuid/phone-line              { bidderUuid } — put a phone bidder on my line
-// DELETE /api/bidding/lots/:lotUuid/phone-line              free my line
-// POST   /api/bidding/lots/:lotUuid/phone-bids              { amount } — bid for the bidder on my line
+// GET    /api/bidding/lots/:lotUuid/phone-console           one lot: position, bids, my assigned phone bidder
+// POST  /api/bidding/lots/:lotUuid/phone-bids              { amount } — bid for the bidder on my line
 // -----------------------------------------------------------------
 
 export const getPhoneConsole = async (req, res) => {
@@ -217,11 +218,28 @@ export const getPhoneConsoleLot = async (req, res) => {
     }
 };
 
+// -----------------------------------------------------------------
+// PHONE ASSIGNMENTS (super admin)
+// GET    /api/bidding/phone-assignments?auctionUuid=                  lots, phone bidders, operators, mapping
+// PUT    /api/bidding/lots/:lotUuid/phone-assignments                 { operatorUuid, bidderUuid }
+// DELETE /api/bidding/lots/:lotUuid/phone-assignments/:operatorUuid
+// -----------------------------------------------------------------
+
+export const getPhoneAssignments = async (req, res) => {
+    try {
+        const { auctionUuid } = phoneAssignmentsQuerySchema.parse(req.query ?? {});
+        const data = await getPhoneAssignmentsService({ auctionUuid });
+        return res.status(200).json({ success: true, message: "Phone assignments fetched successfully", data });
+    } catch (error) {
+        return handleError(res, error, "Get phone assignments", "Failed to load the phone assignments");
+    }
+};
+
 export const assignPhoneBidder = async (req, res) => {
     try {
         const { lotUuid } = lotUuidParamSchema.parse(req.params);
-        const { bidderUuid } = phoneAssignmentSchema.parse(req.body ?? {});
-        const { message, data } = await assignPhoneBidderService({ lotUuid, bidderUuid, operatorId: req.user?.userId });
+        const { operatorUuid, bidderUuid } = phoneAssignmentSchema.parse(req.body ?? {});
+        const { message, data } = await assignPhoneBidderService({ lotUuid, operatorUuid, bidderUuid, assignedById: req.user?.userId });
         return res.status(200).json({ success: true, message, data });
     } catch (error) {
         return handleError(res, error, "Assign phone bidder", "Failed to assign the phone bidder");
@@ -231,10 +249,11 @@ export const assignPhoneBidder = async (req, res) => {
 export const releasePhoneBidder = async (req, res) => {
     try {
         const { lotUuid } = lotUuidParamSchema.parse(req.params);
-        const { message, data } = await releasePhoneBidderService({ lotUuid, operatorId: req.user?.userId });
+        const { operatorUuid } = operatorUuidParamSchema.parse(req.params);
+        const { message, data } = await releasePhoneBidderService({ lotUuid, operatorUuid });
         return res.status(200).json({ success: true, message, data });
     } catch (error) {
-        return handleError(res, error, "Release phone bidder", "Failed to free the phone line");
+        return handleError(res, error, "Remove phone assignment", "Failed to remove the phone assignment");
     }
 };
 
