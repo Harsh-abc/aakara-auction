@@ -585,7 +585,7 @@ export const CurrentAsk = ({ position, code }: { position: ConsolePosition; code
                     <span className="mt-2 rounded-full border border-[#22C55E] bg-white px-3 py-0.5 text-[12px] font-medium text-[#16A34A]">
                         Leading: {paddleLabel(leader)} ({sourceBadge(leader.source).label})
                     </span>
-                    {leader.paddle && leader.name && <span className="mt-1 text-[11px] text-slate-500">{leader.name}</span>}
+                    {leader.paddle && leader.name && leader.source !== "FLOOR" && <span className="mt-1 text-[11px] text-slate-500">{leader.name}</span>}
                 </>
             ) : (
                 <span className="mt-2 rounded-full border border-slate-300 bg-white px-3 py-0.5 text-[12px] text-slate-500">

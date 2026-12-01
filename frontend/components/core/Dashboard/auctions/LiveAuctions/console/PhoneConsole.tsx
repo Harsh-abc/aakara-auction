@@ -454,7 +454,7 @@ const AskPanel = ({
             {leader ? (
                 <span className="mt-1 rounded-full border border-[#22C55E] bg-white px-3 py-0.5 text-[12px] font-medium text-[#16A34A]">
                     Leading: {paddleLabel(leader)}
-                    {leader.paddle && leader.name ? ` · ${leader.name}` : ""} ({sourceBadge(leader.source).label})
+                    {leader.paddle && leader.name && leader.source !== "FLOOR" ? ` ·${leader.name}` : ""} ({sourceBadge(leader.source).label})
                 </span>
             ) : (
                 <span className="mt-1 rounded-full border border-slate-300 bg-white px-3 py-0.5 text-[12px] text-slate-500">No bids yet</span>
