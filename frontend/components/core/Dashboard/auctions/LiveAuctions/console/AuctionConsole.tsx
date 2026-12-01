@@ -60,7 +60,30 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
     const [floorOpen, setFloorOpen] = useState(false);
     const [hammerOpen, setHammerOpen] = useState(false);
     const [busy, setBusy] = useState<"floor" | "proxy" | "hammer" | null>(null);
-    const [lastSale, setLastSale] = useState<HammerResult | null>(null);
+    // the sold banner survives a page refresh: kept per auction for the browser tab's session.
+    // Read on first render: the banner only shows once the console data has loaded in the browser, so no hydration mismatch.
+    const saleKey = `console:lastSale:${auctionUuid}`;
+    const [lastSale, setLastSaleState] = useState<HammerResult | null>(() => {
+        if (typeof window === "undefined") return null;
+        try {
+            const saved = sessionStorage.getItem(saleKey);
+            return saved ? (JSON.parse(saved) as HammerResult) : null;
+        } catch {
+            return null;
+        }
+    });
+    const setLastSale = useCallback(
+        (sale: HammerResult | null) => {
+            setLastSaleState(sale);
+            try {
+                if (sale) sessionStorage.setItem(saleKey, JSON.stringify(sale));
+                else sessionStorage.removeItem(saleKey);
+            } catch {
+                // storage unavailable (private mode, quota): the banner just won't survive a refresh
+            }
+        },
+        [saleKey]
+    );
     // what placing the proxy bids did when Sell was clicked (null = the lot has no proxies: the usual hammer)
     const [proxyStep, setProxyStep] = useState<ProxyStep | null>(null);
 
