@@ -623,10 +623,18 @@ export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: stri
                                 key={bid.uuid}
                                 title={bid.bidder?.name ?? undefined}
                                 className={cn(
-                                    "grid grid-cols-[72px_minmax(0,1fr)_auto] items-center gap-2 px-2 py-1.5 text-[12px] animate-in fade-in-0 slide-in-from-top-1 duration-300",
+                                    "flex flex-col gap-1 border-b border-[#F1F1F1] px-2.5 py-2 text-[12px] last:border-b-0 animate-in fade-in-0 slide-in-from-top-1 duration-300",
                                     index === 0 && "bg-emerald-50/60"
                                 )}
                             >
+                                <div className="flex items-baseline justify-between gap-2">
+                                    <span className="min-w-0 truncate font-medium text-[#555555]">
+                                        {bid.bidder?.paddle ? `Paddle #${bid.bidder.paddle}` : bid.bidder?.name ?? "Unknown bidder"}
+                                    </span>
+                                    <span className="shrink-0 font-semibold text-[#414141] tabular-nums">
+                                        {money(bid.amount, code)}
+                                    </span>
+                                </div>
                                 <span
                                     className={cn(
                                         "w-fit rounded-[3px] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide",
@@ -635,10 +643,6 @@ export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: stri
                                 >
                                     {badge.label}
                                 </span>
-                                <span className="truncate text-[#555555]">
-                                    {bid.bidder?.paddle ? `Paddle No. #${bid.bidder.paddle}` : bid.bidder?.name ?? "Unknown bidder"}
-                                </span>
-                                <span className="font-semibold text-[#414141] tabular-nums">{money(bid.amount, code)}</span>
                             </li>
                         );
                     })}
