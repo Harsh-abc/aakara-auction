@@ -4,7 +4,7 @@ import { Phone } from "lucide-react";
 
 import type { AuctionConsole } from "@/lib/types/bidding.types";
 
-import { money } from "./consoleDisplay";
+import { money, useShowBidderNames } from "./consoleDisplay";
 
 interface PhoneBiddersProps {
     itemNumber: string;
@@ -16,6 +16,7 @@ interface PhoneBiddersProps {
 // The live lot's phone bidders: those who picked this lot on Manage Bidders, in a purple box so the
 // auctioneer knows whom to have on the line. Hidden when nobody is interested in the lot.
 export default function PhoneBidders({ itemNumber, floorBidders, leaderUuid, code }: PhoneBiddersProps) {
+    const showNames = useShowBidderNames();
     const interested = floorBidders.filter((bidder) => bidder.phoneInterest);
     if (interested.length === 0) return null;
 
@@ -42,8 +43,8 @@ export default function PhoneBidders({ itemNumber, floorBidders, leaderUuid, cod
                         >
                             <div className="min-w-0">
                                 <p className="font-semibold text-purple-700">#{bidder.paddle}</p>
-                                <p className="truncate text-[11px] text-slate-600" title={bidder.name ?? undefined}>
-                                    {bidder.name ?? "Verified bidder"}
+                                <p className="truncate text-[11px] text-slate-600" title={(showNames && bidder.name) || undefined}>
+                                    {(showNames && bidder.name) || "Verified bidder"}
                                 </p>
                             </div>
                             <div className="shrink-0 text-right">

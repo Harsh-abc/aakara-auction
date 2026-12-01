@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { getLotProxies } from "@/services/operations/proxyBid.api";
 import { VIEWER_TIME_ZONE } from "@/utils/auctionTime";
 
-import { money, paddleLabel } from "./consoleDisplay";
+import { money, paddleLabel, useShowBidderNames } from "./consoleDisplay";
 
 const setAtFmt = new Intl.DateTimeFormat("en-US", {
     month: "short",
@@ -90,6 +90,7 @@ interface ProxyBookProps {
 
 // The auctioneer's book of proxy (maximum) bids on the lot: who, how high, and who's still in
 export default function ProxyBook({ token, lotUuid, itemNumber, live, startingPrice, position, code, reload, hint }: ProxyBookProps) {
+    const showNames = useShowBidderNames();
     const key = `${lotUuid}|${reload}`;
     const [state, setState] = useState<{ key: string; lotUuid: string; data: LotProxies | null; failed: boolean } | null>(null);
 
@@ -157,11 +158,11 @@ export default function ProxyBook({ token, lotUuid, itemNumber, live, startingPr
                                 >
                                     <span className="pt-0.5 text-[10px] text-slate-400">{row.withdrawnAt ? "—" : index + 1}</span>
                                     <div className="min-w-0">
-                                        <p className="truncate font-medium text-[#414141]" title={row.bidder.name ?? undefined}>
-                                            {paddleLabel(row.bidder)}
+                                        <p className="truncate font-medium text-[#414141]" title={(showNames && row.bidder.name) || undefined}>
+                                            {paddleLabel(row.bidder, showNames)}
                                         </p>
                                         <p className="truncate text-[10px] text-[#777777]">
-                                            {[row.bidder.paddle ? row.bidder.name : null, `Set ${setAtFmt.format(new Date(row.createdAt))}`]
+                                            {[showNames && row.bidder.paddle ? row.bidder.name : null, `Set ${setAtFmt.format(new Date(row.createdAt))}`]
                                                 .filter(Boolean)
                                                 .join(" · ")}
                                         </p>

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import type { AuctionConsole, ConsolePosition } from "@/lib/types/bidding.types";
 import { cn } from "@/lib/utils";
 
-import { money, paddleLabel, sourceBadge } from "./consoleDisplay";
+import { money, paddleLabel, sourceBadge, useShowBidderNames } from "./consoleDisplay";
 
 interface FloorBidDialogProps {
     open: boolean;
@@ -52,6 +52,7 @@ export default function FloorBidDialog({
     busy,
     onSubmit,
 }: FloorBidDialogProps) {
+    const showNames = useShowBidderNames();
     const [paddle, setPaddle] = useState("");
     const [amount, setAmount] = useState(pickedAmount);
     // open on the proxy holders, else the interested phone bidders, else everyone
@@ -119,7 +120,7 @@ export default function FloorBidDialog({
         .filter(
             (bidder) =>
                 inTab(bidder) &&
-                (!query || bidder.paddle.toLowerCase().startsWith(query) || bidder.name?.toLowerCase().includes(query))
+                (!query || bidder.paddle.toLowerCase().startsWith(query) || (showNames && bidder.name?.toLowerCase().includes(query)))
         )
         .sort(
             (a, b) =>
@@ -164,7 +165,7 @@ export default function FloorBidDialog({
                         </div>
                         {leader ? (
                             <span className="truncate rounded-full border border-[#22C55E] bg-white px-3 py-0.5 text-[12px] font-medium text-[#16A34A]">
-                                Leading: {paddleLabel(leader)} ({sourceBadge(leader.source).label})
+                                Leading: {paddleLabel(leader, showNames)} ({sourceBadge(leader.source).label})
                             </span>
                         ) : (
                             <span className="rounded-full border border-slate-300 bg-white px-3 py-0.5 text-[12px] text-slate-500">
@@ -272,8 +273,8 @@ export default function FloorBidDialog({
                                                     proxy && <Bot className="h-3.5 w-3.5 text-[#7b365d]" />
                                                 )}
                                             </span>
-                                            <span className="truncate text-[12px] text-slate-600" title={bidder.name ?? undefined}>
-                                                {bidder.name ?? "Verified bidder"}
+                                            <span className="truncate text-[12px] text-slate-600" title={(showNames && bidder.name) || undefined}>
+                                                {(showNames && bidder.name) || "Verified bidder"}
                                             </span>
                                             {phone && (
                                                 <span className="mt-0.5 truncate text-[10px] font-semibold text-purple-700">

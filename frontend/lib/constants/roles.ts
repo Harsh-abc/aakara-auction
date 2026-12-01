@@ -11,6 +11,11 @@ export const LOT_CONTROL_ROLES = ["SUPER_ADMIN", "ADMIN", "AUCTIONEER"]
 export const canControlLots = (role: string | null | undefined) =>
     !!role && LOT_CONTROL_ROLES.includes(role)
 
+// the auctioneer calls the room by paddle number only and never sees who is behind a paddle;
+// super admins (and the other staff roles) see every bidder's name, whatever the bid's source
+export const canSeeBidderNames = (role: string | null | undefined) =>
+    !!role && role !== "AUCTIONEER"
+
 // roles that use the Phone Bidding Console: put a phone bidder on their line per lot and bid for them
 // (mirrors PHONE_CONSOLE_ROLES in backend/src/routes/bidding.routes.js)
 export const PHONE_CONSOLE_ROLES = ["SUPER_ADMIN", "OPERATIONS"]

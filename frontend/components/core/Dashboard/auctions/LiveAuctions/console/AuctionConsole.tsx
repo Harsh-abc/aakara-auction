@@ -21,7 +21,7 @@ import FloorBidDialog from "./FloorBidDialog";
 import HammerDialog, { type ProxyStep } from "./HammerDialog";
 import PhoneBidders from "./PhoneBidders";
 import ProxyBook from "./ProxyBook";
-import { compactMoney, money, paddleLabel, sourceBadge } from "./consoleDisplay";
+import { compactMoney, money, paddleLabel, sourceBadge, useShowBidderNames } from "./consoleDisplay";
 
 /** Bids kept in the log (the server sends the latest 100) */
 const LOG_LIMIT = 100;
@@ -592,6 +592,7 @@ export const LotCard = ({ lot }: { lot: ConsoleLot }) => {
 export const CurrentAsk = ({ position, code }: { position: ConsolePosition; code: string }) => {
     const leader = position.leader;
     const hasBid = position.currentBid !== null;
+    const showNames = useShowBidderNames();
 
     return (
         <section className="mt-5 flex min-h-55 flex-col items-center justify-center rounded-[8px] bg-[#F4F4F4] px-6 py-8 text-center">
@@ -606,9 +607,9 @@ export const CurrentAsk = ({ position, code }: { position: ConsolePosition; code
             {leader ? (
                 <>
                     <span className="mt-2 rounded-full border border-[#22C55E] bg-white px-3 py-0.5 text-[12px] font-medium text-[#16A34A]">
-                        Leading: {paddleLabel(leader)} ({sourceBadge(leader.source).label})
+                        Leading: {paddleLabel(leader, showNames)} ({sourceBadge(leader.source).label})
                     </span>
-                    {leader.paddle && leader.name && leader.source !== "FLOOR" && <span className="mt-1 text-[11px] text-slate-500">{leader.name}</span>}
+                    {showNames && leader.paddle && leader.name && <span className="mt-1 text-[11px] text-slate-500">{leader.name}</span>}
                 </>
             ) : (
                 <span className="mt-2 rounded-full border border-slate-300 bg-white px-3 py-0.5 text-[12px] text-slate-500">
@@ -622,7 +623,9 @@ export const CurrentAsk = ({ position, code }: { position: ConsolePosition; code
     );
 };
 
-export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: string; connected: boolean }) => (
+export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: string; connected: boolean }) => {
+    const showNames = useShowBidderNames();
+    return (
     <aside className="flex min-h-80 flex-1 flex-col rounded-[8px] bg-[#F4F4F4] p-3 lg:min-h-32">
         <div className="flex items-center justify-between px-1 pb-3">
             <p className="text-[13px] font-semibold text-[#414141]">Real-Time Bidding Log</p>
@@ -644,7 +647,7 @@ export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: stri
                         return (
                             <li
                                 key={bid.uuid}
-                                title={bid.bidder?.name ?? undefined}
+                                title={(showNames && bid.bidder?.name) || undefined}
                                 className={cn(
                                     "flex flex-col gap-1 border-b border-[#F1F1F1] px-2.5 py-2 text-[12px] last:border-b-0 animate-in fade-in-0 slide-in-from-top-1 duration-300",
                                     index === 0 && "bg-emerald-50/60"
@@ -652,7 +655,7 @@ export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: stri
                             >
                                 <div className="flex items-baseline justify-between gap-2">
                                     <span className="min-w-0 truncate font-medium text-[#555555]">
-                                        {bid.bidder?.paddle ? `Paddle #${bid.bidder.paddle}` : bid.bidder?.name ?? "Unknown bidder"}
+                                        {paddleLabel(bid.bidder, showNames)}
                                     </span>
                                     <span className="shrink-0 font-semibold text-[#414141] tabular-nums">
                                         {money(bid.amount, code)}
@@ -673,20 +676,25 @@ export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: stri
             )}
         </div>
     </aside>
-);
+    );
+};
 
-const SoldBanner = ({ sale }: { sale: HammerResult }) => (
+const SoldBanner = ({ sale }: { sale: HammerResult }) => {
+    const showNames = useShowBidderNames();
+    return (
     <div className="mb-4 flex items-start gap-3 rounded-[8px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-900">
         <Gavel className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
-            <span className="font-semibold">Lot #{sale.lot.itemNumber} sold</span> to {paddleLabel(sale.winner)} for{" "}
+            <span className="font-semibold">Lot #{sale.lot.itemNumber} sold</span> to {paddleLabel(sale.winner, showNames)}
+            {showNames && sale.winner.paddle && sale.winner.name ? ` (${sale.winner.name})` : ""} for{" "}
             <span className="font-semibold">{money(sale.hammerPrice, sale.currency.code)}</span>
             {Number(sale.buyerPremium) > 0 && (
                 <> · total due {money(sale.totalAmountDue, sale.currency.code)} with buyer&apos;s premium</>
             )}
         </p>
     </div>
-);
+    );
+};
 
 const NoLiveLot = ({
     data,

@@ -1,3 +1,5 @@
+import { useAppSelector } from "@/hooks/redux";
+import { canSeeBidderNames } from "@/lib/constants/roles";
 import type { AuctionConsole, BidderRef } from "@/lib/types/bidding.types";
 import type { BidSource } from "@/lib/types/publicAuction.types";
 import { formatMoney } from "@/lib/types/LotRow";
@@ -20,8 +22,12 @@ export const compactMoney = (amount: number, code: string) => {
     }
 };
 
-export const paddleLabel = (bidder: Pick<BidderRef, "paddle" | "name"> | null | undefined) =>
-    bidder?.paddle ? `Paddle #${bidder.paddle}` : bidder?.name ?? "Unknown bidder";
+/** Whether the signed-in staff member may see bidders' names (not the auctioneer) */
+export const useShowBidderNames = () => canSeeBidderNames(useAppSelector((state) => state.auth.role));
+
+/** "Paddle #12"; without a paddle, the bidder's name — unless names are hidden from this viewer */
+export const paddleLabel = (bidder: Pick<BidderRef, "paddle" | "name"> | null | undefined, showName = true) =>
+    bidder?.paddle ? `Paddle #${bidder.paddle}` : (showName && bidder?.name) || "Unknown bidder";
 
 /** How a bid reached the floor — ONLINE for bids placed on the site, AUCTIONEER for those the auctioneer entered for a paddle,
  *  PHONE for those operations entered for a phone bidder (Phone Console) */

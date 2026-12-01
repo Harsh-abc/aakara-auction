@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import type { AuctionConsole, ConsoleLot, ConsolePosition } from "@/lib/types/bidding.types";
 import { cn } from "@/lib/utils";
 
-import { buyerPremiumOn, money, paddleLabel, sourceBadge } from "./consoleDisplay";
+import { buyerPremiumOn, money, paddleLabel, sourceBadge, useShowBidderNames } from "./consoleDisplay";
 
 /** What placing the lot's proxy bids did when Sell was clicked */
 export interface ProxyStep {
@@ -40,6 +40,7 @@ interface HammerDialogProps {
 // It always counts 1-2-3 before the sale can be confirmed; a new bid restarts the count.
 export default function HammerDialog({ open, onOpenChange, lot, position, buyerPremium, proxyStep, busy, onConfirm }: HammerDialogProps) {
     // the proxies' own bids arriving over the socket aren't "new" — count from what they left
+    const showNames = useShowBidderNames();
     const liveCount = Math.max(Number(position.bidCount), Number(proxyStep?.bidCount ?? 0));
 
     // bid count when the auctioneer opened the dialog, and which opening this is — reset each time it opens
@@ -148,8 +149,8 @@ export default function HammerDialog({ open, onOpenChange, lot, position, buyerP
                             <p className="text-[11px] uppercase tracking-wide text-slate-500">Winning bidder</p>
                             <div className="mt-1 flex items-center justify-between gap-2">
                                 <div className="min-w-0">
-                                    <p className="text-[15px] font-semibold text-[#414141]">{paddleLabel(leader)}</p>
-                                    {leader.paddle && leader.name && (
+                                    <p className="text-[15px] font-semibold text-[#414141]">{paddleLabel(leader, showNames)}</p>
+                                    {showNames && leader.paddle && leader.name && (
                                         <p className="truncate text-[12px] text-slate-500">{leader.name}</p>
                                     )}
                                 </div>
