@@ -2,3 +2,5 @@
 /.env
 /src/generated/prisma
 /scripts/backups
+# database dumps — they contain users' personal and KYC data
+/backups
