@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff, Plus } from "lucide-react";
+import { Eye, EyeOff, Plus, WandSparkles } from "lucide-react";
 import toast from "react-hot-toast";
 
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,21 @@ import { COUNTRY_CODES, DEFAULT_COUNTRY, countryNameOf, dialCodeOf, isPhoneCount
 import type { CountryCode } from "libphonenumber-js";
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// e.g. "rahul.sharma@gmail.com" → "rahulsharma4821": the email's name part
+// (letters and digits only) plus random digits, at least 8 characters in all
+function generatePasswordFromEmail(email: string): string | null {
+    const prefix = email.trim().split("@")[0].replace(/[^A-Za-z0-9]/g, "");
+    if (!prefix) return null;
+
+    const digitCount = Math.max(4, 8 - prefix.length);
+    const random = new Uint32Array(digitCount);
+    crypto.getRandomValues(random);
+    const digits = Array.from(random, (n) => n % 10).join("");
+
+    // backend allows at most 72 characters
+    return prefix.slice(0, 72 - digitCount) + digits;
+}
 
 const initialForm = {
     fullName: "",
@@ -74,11 +89,14 @@ function PasswordInput({
     placeholder,
     value,
     onChange,
+    onGenerate,
 }: {
     id: string;
     placeholder: string;
     value: string;
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+    /** Shows a "generate password" button; return false if nothing was generated */
+    onGenerate?: () => boolean;
 }) {
     const [show, setShow] = useState(false);
 
@@ -91,16 +109,30 @@ function PasswordInput({
                 value={value}
                 onChange={onChange}
                 autoComplete="new-password"
-                className="h-11 bg-white pr-10"
+                className={cn("h-11 bg-white", onGenerate ? "pr-17" : "pr-10")}
             />
-            <button
-                type="button"
-                onClick={() => setShow((prev) => !prev)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                aria-label={show ? "Hide password" : "Show password"}
-            >
-                {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
+            <div className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-2.5">
+                {onGenerate && (
+                    <button
+                        type="button"
+                        // show the generated password so the admin can note it down
+                        onClick={() => onGenerate() && setShow(true)}
+                        className="text-muted-foreground hover:text-foreground"
+                        aria-label="Generate password"
+                        title="Generate password from email"
+                    >
+                        <WandSparkles className="h-4 w-4" />
+                    </button>
+                )}
+                <button
+                    type="button"
+                    onClick={() => setShow((prev) => !prev)}
+                    className="text-muted-foreground hover:text-foreground"
+                    aria-label={show ? "Hide password" : "Show password"}
+                >
+                    {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+            </div>
         </div>
     );
 }
@@ -160,6 +192,17 @@ export default function AddUserDialog({
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const { id, value } = e.target;
         setFormData((prev) => ({ ...prev, [id]: value }));
+    };
+
+    // fills both password fields from the email
+    const handleGeneratePassword = () => {
+        const password = generatePasswordFromEmail(formData.email);
+        if (!password) {
+            toast.error("Enter the email address first to generate a password");
+            return false;
+        }
+        setFormData((prev) => ({ ...prev, password, confirmPassword: password }));
+        return true;
     };
 
     const handleOpenChange = (next: boolean) => {
@@ -352,6 +395,7 @@ export default function AddUserDialog({
                                 placeholder="Create password"
                                 value={formData.password}
                                 onChange={handleChange}
+                                onGenerate={handleGeneratePassword}
                             />
                         </FloatingField>
 
