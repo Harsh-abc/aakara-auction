@@ -656,8 +656,7 @@ const SoldBanner = ({ sale }: { sale: HammerResult }) => (
     <div className="mb-4 flex items-start gap-3 rounded-[8px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-900">
         <Gavel className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
-            <span className="font-semibold">Lot #{sale.lot.itemNumber} sold</span> to {paddleLabel(sale.winner)}
-            {sale.winner.paddle && sale.winner.name ? ` (${sale.winner.name})` : ""} for{" "}
+            <span className="font-semibold">Lot #{sale.lot.itemNumber} sold</span> to {paddleLabel(sale.winner)} for{" "}
             <span className="font-semibold">{money(sale.hammerPrice, sale.currency.code)}</span>
             {Number(sale.buyerPremium) > 0 && (
                 <> · total due {money(sale.totalAmountDue, sale.currency.code)} with buyer&apos;s premium</>
