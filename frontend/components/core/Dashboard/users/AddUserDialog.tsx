@@ -36,19 +36,24 @@ import type { CountryCode } from "libphonenumber-js";
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// e.g. "rahul.sharma@gmail.com" → "rahulsharma4821": the email's name part
-// (letters and digits only) plus random digits, at least 8 characters in all
+const PASSWORD_LENGTH = 12;
+const PASSWORD_SYMBOLS = "@#$%&*!?";
+
+// always 12 characters: the email's name part (letters and digits only, up to 7),
+// one symbol, then random digits to fill the rest (at least 4),
+// e.g. "rahul.sharma@gmail.com" → "rahulsh@4821", "ab@x.com" → "ab#738215094"
 function generatePasswordFromEmail(email: string): string | null {
-    const prefix = email.trim().split("@")[0].replace(/[^A-Za-z0-9]/g, "");
+    const prefix = email.trim().split("@")[0].replace(/[^A-Za-z0-9]/g, "").slice(0, PASSWORD_LENGTH - 5);
     if (!prefix) return null;
 
-    const digitCount = Math.max(4, 8 - prefix.length);
-    const random = new Uint32Array(digitCount);
+    const digitCount = PASSWORD_LENGTH - prefix.length - 1;
+    const random = new Uint32Array(digitCount + 1);
     crypto.getRandomValues(random);
-    const digits = Array.from(random, (n) => n % 10).join("");
 
-    // backend allows at most 72 characters
-    return prefix.slice(0, 72 - digitCount) + digits;
+    const symbol = PASSWORD_SYMBOLS[random[0] % PASSWORD_SYMBOLS.length];
+    const digits = Array.from(random.slice(1), (n) => n % 10).join("");
+
+    return prefix + symbol + digits;
 }
 
 const initialForm = {
