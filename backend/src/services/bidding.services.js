@@ -1400,7 +1400,53 @@ export const getAuctionConsoleService = async ({ auctionUuid }) => {
     // first lot not yet offered, else the first one that got no bids (re-offer)
     const next = items.find((lot) => NEXT_LOT_STATUSES.includes(lot.status)) ?? items.find((lot) => lot.status === "UNSOLD");
 
+    // the latest lot sold in this sale — every staff console shows it in the green "sold" banner,
+    // not only the screen that hammered it
+    const sale = await prisma.auctionWinner.findFirst({
+        where: { auctionId: auction.id },
+        orderBy: { wonAt: "desc" },
+        select: {
+            finalHammerPrice: true,
+            buyerPremiumAmount: true,
+            totalAmountDue: true,
+            item: {
+                select: {
+                    uuid: true,
+                    itemNumber: true,
+                    title: true,
+                    status: true,
+                    currentBid: true,
+                    bidCount: true,
+                    currency: { select: { code: true, symbol: true } },
+                },
+            },
+            winner: {
+                select: {
+                    uuid: true,
+                    username: true,
+                    profile: { select: { displayName: true, firstName: true, lastName: true } },
+                    auctionParticipations: { where: { auctionId: auction.id }, select: { paddleNumber: true } },
+                },
+            },
+        },
+    });
+    const lastSale = sale
+        ? (({ currency, ...lot }) => ({
+              lot,
+              currency: currency ?? auction.currency,
+              hammerPrice: sale.finalHammerPrice,
+              buyerPremium: sale.buyerPremiumAmount,
+              totalAmountDue: sale.totalAmountDue,
+              winner: {
+                  uuid: sale.winner.uuid,
+                  paddle: sale.winner.auctionParticipations[0]?.paddleNumber ?? null,
+                  name: displayName(sale.winner),
+              },
+          }))(sale.item)
+        : null;
+
     const base = {
+        lastSale,
         auction: {
             uuid: auction.uuid,
             title: auction.title,

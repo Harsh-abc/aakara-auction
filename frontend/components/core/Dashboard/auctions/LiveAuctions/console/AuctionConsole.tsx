@@ -60,30 +60,6 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
     const [floorOpen, setFloorOpen] = useState(false);
     const [hammerOpen, setHammerOpen] = useState(false);
     const [busy, setBusy] = useState<"floor" | "proxy" | "hammer" | null>(null);
-    // the sold banner survives a page refresh: kept per auction for the browser tab's session.
-    // Read on first render: the banner only shows once the console data has loaded in the browser, so no hydration mismatch.
-    const saleKey = `console:lastSale:${auctionUuid}`;
-    const [lastSale, setLastSaleState] = useState<HammerResult | null>(() => {
-        if (typeof window === "undefined") return null;
-        try {
-            const saved = sessionStorage.getItem(saleKey);
-            return saved ? (JSON.parse(saved) as HammerResult) : null;
-        } catch {
-            return null;
-        }
-    });
-    const setLastSale = useCallback(
-        (sale: HammerResult | null) => {
-            setLastSaleState(sale);
-            try {
-                if (sale) sessionStorage.setItem(saleKey, JSON.stringify(sale));
-                else sessionStorage.removeItem(saleKey);
-            } catch {
-                // storage unavailable (private mode, quota): the banner just won't survive a refresh
-            }
-        },
-        [saleKey]
-    );
     // what placing the proxy bids did when Sell was clicked (null = the lot has no proxies: the usual hammer)
     const [proxyStep, setProxyStep] = useState<ProxyStep | null>(null);
 
@@ -208,7 +184,6 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
         try {
             const res = await hammerLot(lot.uuid, bidCount, token);
             toast.success(res.message);
-            setLastSale(res.data);
             changeHammerOpen(false);
         } catch (err) {
             // e.g. a bid landed while confirming — the dialog stays open on the new figures
@@ -223,7 +198,6 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
         try {
             const res = await dispatch(setLotLive({ lotUuid, action: "start" })).unwrap();
             toast.success(res.message);
-            setLastSale(null);
         } catch (err) {
             toast.error(typeof err === "string" ? err : "Could not start the lot. Try again.");
         } finally {
@@ -293,7 +267,8 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
             <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
                 {/* left: lot, current ask, increments, actions */}
                 <div className={cn("flex min-w-0 flex-col", SCREEN_HEIGHT)}>
-                    {lastSale && <SoldBanner sale={lastSale} />}
+                    {/* between lots, every staff console shows who won the last one (from the server, so all screens agree) */}
+                    {!lot && data.lastSale && <SoldBanner sale={data.lastSale} />}
 
                     {lot && position ? (
                         <>

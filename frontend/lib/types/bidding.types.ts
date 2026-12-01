@@ -229,6 +229,8 @@ export interface ConsolePosition {
 
 // GET /api/bidding/auctions/:auctionUuid/console
 export interface AuctionConsole {
+    /** the latest lot sold in this sale (for the green "sold" banner on every staff console) */
+    lastSale: HammerResult | null
     auction: {
         uuid: string
         title: string
