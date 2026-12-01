@@ -17,8 +17,7 @@ import { cn } from "@/lib/utils";
 import { getPhoneConsole, getPhoneConsoleLot, placePhoneBid } from "@/services/operations/bidding.api";
 
 import { BidLog } from "./AuctionConsole";
-import ProxyBook from "./ProxyBook";
-import { money, paddleLabel, sourceBadge } from "./consoleDisplay";
+import { money, paddleLabel, sourceBadge, useShowBidderNames } from "./consoleDisplay";
 
 /** Bids kept in the log (the server sends the latest 100) */
 const LOG_LIMIT = 100;
@@ -264,26 +263,9 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                     )}
                 </div>
 
-                {/* right: the lot's bids and its proxy bids */}
+                {/* right: the lot's bids (proxy bids are the auctioneer's business, not shown on the phone console) */}
                 <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0">
                     <BidLog bids={shownLot?.bids ?? []} code={code} connected={connected} />
-                    {lot && (
-                        <ProxyBook
-                            token={token}
-                            lotUuid={lot.uuid}
-                            itemNumber={lot.itemNumber}
-                            live={lot.status === "ACTIVE"}
-                            startingPrice={lot.startingPrice}
-                            position={position}
-                            code={code}
-                            reload={reload}
-                            hint={
-                                lot.status === "ACTIVE"
-                                    ? "Placed by the auctioneer at the hammer — the highest takes the lot"
-                                    : "Waiting — placed when the lot is hammered"
-                            }
-                        />
-                    )}
                 </div>
             </div>
 
@@ -442,6 +424,7 @@ const AskPanel = ({
 }) => {
     const leader = position.leader;
     const hasBid = position.currentBid !== null;
+    const showNames = useShowBidderNames();
     return (
         <section className="flex min-h-36 flex-1 flex-col items-center justify-center rounded-[8px] bg-[#F4F4F4] px-6 py-4 text-center">
             <p className="text-[12px] font-semibold text-[#555555]">{hasBid ? "Current Highest Bid" : "Opening Ask"}</p>
@@ -453,8 +436,8 @@ const AskPanel = ({
             </p>
             {leader ? (
                 <span className="mt-1 rounded-full border border-[#22C55E] bg-white px-3 py-0.5 text-[12px] font-medium text-[#16A34A]">
-                    Leading: {paddleLabel(leader)}
-                    {leader.paddle && leader.name ? ` · ${leader.name}` : ""} ({sourceBadge(leader.source).label})
+                    Leading: {paddleLabel(leader, showNames)}
+                    {showNames && leader.paddle && leader.name ? ` · ${leader.name}` : ""} ({sourceBadge(leader.source).label})
                 </span>
             ) : (
                 <span className="mt-1 rounded-full border border-slate-300 bg-white px-3 py-0.5 text-[12px] text-slate-500">No bids yet</span>
@@ -560,6 +543,7 @@ const LotPicker = ({
 
 // the phone bidder a super admin assigned to me for this lot (set on Phone Assignments)
 const PhoneLine = ({ data, code, leaderUuid }: { data: PhoneConsoleLot; code: string; leaderUuid: string | null }) => {
+    const showNames = useShowBidderNames();
     const mine = data.myBidder;
     const mineRow = data.phoneBidders.find((bidder) => bidder.line?.mine) ?? null;
 
@@ -590,7 +574,8 @@ const PhoneLine = ({ data, code, leaderUuid }: { data: PhoneConsoleLot; code: st
                 <div className="min-w-0">
                     <p className="text-[10px] font-medium tracking-wide text-purple-700 uppercase">Assigned to you · Lot #{data.lot.itemNumber}</p>
                     <p className="truncate text-[15px] font-semibold text-[#414141]">
-                        Paddle #{mine.paddle} <span className="font-normal text-slate-600">· {mine.name ?? "Phone bidder"}</span>
+                        Paddle #{mine.paddle}{" "}
+                        <span className="font-normal text-slate-600">· {(showNames && mine.name) || "Phone bidder"}</span>
                     </p>
                     {mineRow?.proxyMax && <p className="text-[11px] text-[#7b365d]">Also has a proxy up to {money(mineRow.proxyMax, code)}</p>}
                 </div>
@@ -649,6 +634,7 @@ const ConfirmBidDialog = ({
     // a bid landed while the dialog was open and left this amount below the ask
     const stale = Number(amount) < Number(nextBid);
     const leaderIsMine = Boolean(bidder.uuid && leader?.uuid === bidder.uuid);
+    const showNames = useShowBidderNames();
 
     return (
         <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
@@ -663,15 +649,15 @@ const ConfirmBidDialog = ({
 
                 <div className="grid gap-3">
                     <div className="rounded-[8px] border border-purple-300 bg-purple-50 px-4 py-3 text-center">
-                        <p className="text-[11px] font-medium text-purple-700">Bid for {paddleLabel(bidder)}</p>
+                        <p className="text-[11px] font-medium text-purple-700">Bid for {paddleLabel(bidder, showNames)}</p>
                         <p className="text-[30px] leading-tight font-bold text-[#414141] tabular-nums">{money(amount, code)}</p>
-                        {bidder.name && <p className="text-[12px] text-slate-600">{bidder.name}</p>}
+                        {showNames && bidder.name && <p className="text-[12px] text-slate-600">{bidder.name}</p>}
                     </div>
                     <p className="text-center text-[12px] text-slate-500">
                         {currentBid !== null ? (
                             <>
                                 Current bid {money(currentBid, code)}
-                                {leader && ` · ${leaderIsMine ? "your bidder leads" : `${paddleLabel(leader)} leads`}`}
+                                {leader && ` · ${leaderIsMine ? "your bidder leads" : `${paddleLabel(leader, showNames)} leads`}`}
                             </>
                         ) : (
                             "No bids yet — this opens the lot"
