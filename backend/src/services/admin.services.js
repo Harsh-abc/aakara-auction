@@ -1,7 +1,7 @@
 import prisma from '../libs/prisma.js';
 import crypto from "crypto";
 import bcrypt from "bcrypt";
-import { applyBiddingLimitToProxies, invalidateBiddingLimit, invalidateBidderAccess } from './bidding.services.js';
+import { applyBiddingLimitToProxies, biddingLimitUsage, invalidateBiddingLimit, invalidateBidderAccess } from './bidding.services.js';
 import { applyLotsVerified } from './lotBidder.services.js';
 import { blockUserAccess, revokeUserTokens, unblockUserAccess } from '../libs/accountBlock.js';
 import { disconnectUser } from '../libs/socket.js';
@@ -526,6 +526,8 @@ export const setUserBiddingLimitService = async ({ targetUuid, amount, currency,
         biddingLimitSetBy: updated.biddingLimitSetBy,
         proxiesCapped: proxies.capped,
         proxiesWithdrawn: proxies.withdrawn,
+        // the auction-wise view on the user page, worked out again for the new limit (empty once removed)
+        biddingLimitUsage: await biddingLimitUsage(user.id, updated.biddingLimit),
     };
 };
 

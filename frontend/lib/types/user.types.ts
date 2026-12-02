@@ -83,7 +83,7 @@ export interface User {
     biddingLimitCurrency?: string | null;
     biddingLimitSetAt?: string | null;
     biddingLimitSetBy?: RoleChangedBy | null;
-    /** sales still running or coming up where they've won lots: what's been used and what's left of the limit */
+    /** sales still running or coming up that they're registered in: what's been won there and what's left of the limit */
     biddingLimitUsage?: BiddingLimitUsage[];
     profile: UserProfile | null;
     kyc: UserKyc | null;
@@ -346,6 +346,8 @@ export interface SetBiddingLimitResponse {
         // proxy bids already left above the new limit: lowered to it / withdrawn (lot in another currency)
         proxiesCapped: number;
         proxiesWithdrawn: number;
+        // the auction-wise view for the new limit (empty once it's removed)
+        biddingLimitUsage: BiddingLimitUsage[];
     };
 }
 
@@ -394,7 +396,7 @@ export interface CreateUserResponse {
 }
 
 export interface BiddingLimitUsage {
-    auction: { uuid: string; title: string; status: string };
+    auction: { uuid: string; title: string; status: string; startTime: string };
     lotsWon: number;
     /** hammer prices won in the auction */
     spent: string;

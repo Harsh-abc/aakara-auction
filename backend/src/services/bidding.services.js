@@ -315,6 +315,47 @@ export const spentInAuction = async (userId, auctionId) => {
     return Number(_sum.finalHammerPrice ?? 0);
 };
 
+/** Sales a bidding limit can still be used in */
+const LIMIT_USAGE_AUCTION_STATUSES = ["SCHEDULED", "PREVIEW", "LIVE", "PAUSED"];
+
+/**
+ * The user page's auction-wise view of a bidding limit: every sale still running or coming up that the
+ * user is registered in (or has won lots in), with the hammer prices won there and what's left of the
+ * limit. Empty when they have no limit. Live sales first, then by start time.
+ */
+export const biddingLimitUsage = async (userId, limit) => {
+    if (limit === null || limit === undefined) return [];
+    const id = BigInt(userId);
+    const auctionWhere = { status: { in: LIMIT_USAGE_AUCTION_STATUSES }, deletedAt: null };
+    const [auctions, wins] = await Promise.all([
+        prisma.auction.findMany({
+            where: { ...auctionWhere, OR: [{ participants: { some: { userId: id } } }, { winners: { some: { winnerId: id } } }] },
+            orderBy: { startTime: "asc" },
+            select: { id: true, uuid: true, title: true, status: true, startTime: true },
+        }),
+        prisma.auctionWinner.groupBy({
+            by: ["auctionId"],
+            where: { winnerId: id, paymentStatus: { notIn: UNCOUNTED_WIN_STATUSES }, auction: auctionWhere },
+            _sum: { finalHammerPrice: true },
+            _count: { _all: true },
+        }),
+    ]);
+    const winsOf = new Map(wins.map((w) => [w.auctionId.toString(), w]));
+    const running = (a) => Number(["LIVE", "PAUSED"].includes(a.status));
+    return auctions
+        .sort((a, b) => running(b) - running(a))
+        .map((auction) => {
+            const w = winsOf.get(auction.id.toString());
+            const spent = Number(w?._sum.finalHammerPrice ?? 0);
+            return {
+                auction: { uuid: auction.uuid, title: auction.title, status: auction.status, startTime: auction.startTime },
+                lotsWon: w?._count._all ?? 0,
+                spent: String(spent),
+                remaining: String(Math.max(0, Number(limit) - spent)),
+            };
+        });
+};
+
 /** What's left of the user's limit in this auction (null = no limit) */
 export const remainingLimit = async (userId, auctionId, limit) => {
     const current = limit === undefined ? await getBiddingLimit(userId) : limit;

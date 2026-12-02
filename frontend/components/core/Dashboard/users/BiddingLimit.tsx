@@ -29,7 +29,7 @@ import { useAppDispatch, useAppSelector } from "@/hooks/redux"
 import { useCurrencies } from "@/hooks/useCurrencies"
 import { DASHBOARD_ROLES } from "@/lib/constants/roles"
 import { setBiddingLimit } from "@/services/operations/user.api"
-import type { RoleChangedBy, User } from "@/lib/types/user.types"
+import type { BiddingLimitUsage, RoleChangedBy, User } from "@/lib/types/user.types"
 
 /*
  * Bidding limit — optional, one per user, below "Verified for lots". It's a budget for each auction:
@@ -80,6 +80,8 @@ export function BiddingLimit({ user }: { user: User }) {
     const [removeOpen, setRemoveOpen] = useState(false)
     const [amount, setAmount] = useState("")
     const [currency, setCurrency] = useState("INR")
+    // the auction picked in the auction-wise view (null = the first: a live one if any)
+    const [selectedAuction, setSelectedAuction] = useState<string | null>(null)
 
     // team members don't bid
     if (DASHBOARD_ROLES.includes(user.role.name)) return null
@@ -146,33 +148,14 @@ export function BiddingLimit({ user }: { user: User }) {
                             {hasLimit ? `Bidding limit: ${formatMoney(user.biddingLimit!, limitCurrency)}` : "No bidding limit"}
                         </h2>
                         <p className="text-[13px] text-[#414141]">{message}</p>
-                        {hasLimit && usage.length > 0 && (
-                            <ul className="mt-2 flex flex-col gap-1.5">
-                                {usage.map((row) => {
-                                    const used = Math.min(100, (Number(row.spent) / Number(user.biddingLimit)) * 100)
-                                    return (
-                                        <li key={row.auction.uuid} className="rounded-[8px] bg-white/70 px-3 py-2 text-[12px] text-[#414141]">
-                                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-                                                <span className="font-semibold">
-                                                    {row.auction.title}
-                                                    <span className="ml-1.5 text-[11px] font-normal text-slate-500">
-                                                        · won {row.lotsWon} lot{row.lotsWon === 1 ? "" : "s"}
-                                                    </span>
-                                                </span>
-                                                <span>
-                                                    Used <b>{formatMoney(row.spent, limitCurrency)}</b> · Left{" "}
-                                                    <b className={Number(row.remaining) > 0 ? "text-[#15803D]" : "text-red-600"}>
-                                                        {formatMoney(row.remaining, limitCurrency)}
-                                                    </b>
-                                                </span>
-                                            </div>
-                                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#F3E8C8]">
-                                                <div className="h-full rounded-full bg-[#B45309]" style={{ width: `${used}%` }} />
-                                            </div>
-                                        </li>
-                                    )
-                                })}
-                            </ul>
+                        {hasLimit && (
+                            <LimitByAuction
+                                usage={usage}
+                                limit={Number(user.biddingLimit)}
+                                currency={limitCurrency}
+                                selectedUuid={selectedAuction}
+                                onSelect={setSelectedAuction}
+                            />
                         )}
                     </div>
                 </div>
@@ -306,5 +289,99 @@ export function BiddingLimit({ user }: { user: User }) {
                 </AlertDialogContent>
             </AlertDialog>
         </>
+    )
+}
+
+const AUCTION_STATUS_TEXT: Record<string, string> = {
+    LIVE: "Live",
+    PAUSED: "Paused",
+    PREVIEW: "Preview",
+    SCHEDULED: "Upcoming",
+}
+
+// The limit is a budget per auction: pick one of the sales they're registered in to see what they've
+// won there and what's left of the limit for its remaining lots.
+function LimitByAuction({
+    usage,
+    limit,
+    currency,
+    selectedUuid,
+    onSelect,
+}: {
+    usage: BiddingLimitUsage[]
+    limit: number
+    currency: string
+    selectedUuid: string | null
+    onSelect: (uuid: string) => void
+}) {
+    if (usage.length === 0) {
+        return (
+            <p className="mt-2 text-[12px] text-slate-500">
+                Not registered in any running or upcoming auction yet — each one they join starts with the full limit.
+            </p>
+        )
+    }
+
+    const row = usage.find((u) => u.auction.uuid === selectedUuid) ?? usage[0]
+    const spent = Number(row.spent)
+    const left = Number(row.remaining)
+    const used = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0
+
+    return (
+        <div className="mt-3 rounded-[10px] bg-white/80 p-3 text-[12px] text-[#414141]">
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-slate-600">Auction</span>
+                <Select value={row.auction.uuid} onValueChange={(value) => value && onSelect(value)}>
+                    <SelectTrigger className="h-8 min-w-56 max-w-md bg-white text-[12px]" aria-label="Auction">
+                        <SelectValue>{row.auction.title}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent className="max-h-72 bg-white">
+                        {usage.map((u) => (
+                            <SelectItem key={u.auction.uuid} value={u.auction.uuid} className="text-[12px]">
+                                <span className="max-w-56 truncate">{u.auction.title}</span>
+                                <span className="text-[10px] text-slate-500">
+                                    {AUCTION_STATUS_TEXT[u.auction.status] ?? u.auction.status} · left{" "}
+                                    {formatMoney(u.remaining, currency)}
+                                </span>
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+                <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                        row.auction.status === "LIVE" ? "bg-[#E4F7F0] text-[#00865A]" : "bg-slate-100 text-slate-500"
+                    }`}
+                >
+                    {AUCTION_STATUS_TEXT[row.auction.status] ?? row.auction.status}
+                </span>
+            </div>
+
+            <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div>
+                    <dt className="text-[11px] text-slate-500">Limit</dt>
+                    <dd className="text-[14px] font-semibold">{formatMoney(limit, currency)}</dd>
+                </div>
+                <div>
+                    <dt className="text-[11px] text-slate-500">Lots won</dt>
+                    <dd className="text-[14px] font-semibold">{row.lotsWon}</dd>
+                </div>
+                <div>
+                    <dt className="text-[11px] text-slate-500">Used (hammer)</dt>
+                    <dd className="text-[14px] font-semibold text-[#B45309]">{formatMoney(spent, currency)}</dd>
+                </div>
+                <div>
+                    <dt className="text-[11px] text-slate-500">Left to bid</dt>
+                    <dd className={`text-[14px] font-semibold ${left > 0 ? "text-[#15803D]" : "text-red-600"}`}>
+                        {formatMoney(left, currency)}
+                    </dd>
+                </div>
+            </dl>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#F3E8C8]">
+                <div className="h-full rounded-full bg-[#B45309]" style={{ width: `${used}%` }} />
+            </div>
+            {left <= 0 && (
+                <p className="mt-1.5 text-[11px] text-red-600">The limit is used up in this auction — they can&apos;t bid on its other lots.</p>
+            )}
+        </div>
     )
 }

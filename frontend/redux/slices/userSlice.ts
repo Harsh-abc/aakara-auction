@@ -265,8 +265,10 @@ const userSlice = createSlice({
             })
             .addCase(setBiddingLimit.fulfilled, (state, action) => {
                 state.changingBiddingLimitFor = null;
-                const { uuid, biddingLimit, biddingLimitCurrency, biddingLimitSetAt, biddingLimitSetBy } = action.payload.data;
+                const { uuid, biddingLimit, biddingLimitCurrency, biddingLimitSetAt, biddingLimitSetBy, biddingLimitUsage } = action.payload.data;
                 if (state.selectedUser?.uuid === uuid) {
+                    // worked out again by the server for the new limit, so no stale used / left figures stay behind
+                    state.selectedUser.biddingLimitUsage = biddingLimitUsage ?? [];
                     state.selectedUser.biddingLimit = biddingLimit;
                     state.selectedUser.biddingLimitCurrency = biddingLimitCurrency;
                     state.selectedUser.biddingLimitSetAt = biddingLimitSetAt;
