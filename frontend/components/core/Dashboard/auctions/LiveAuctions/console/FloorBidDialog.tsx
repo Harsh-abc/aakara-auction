@@ -54,6 +54,8 @@ export default function FloorBidDialog({
 }: FloorBidDialogProps) {
     const showNames = useShowBidderNames();
     const [paddle, setPaddle] = useState("");
+    // the paddle was picked by clicking a card (not typed): keep the whole list showing so the pick can be changed
+    const [picked, setPicked] = useState(false);
     const [amount, setAmount] = useState(pickedAmount);
     // open on the proxy holders, else the interested phone bidders, else everyone
     const defaultFilter = (): Filter =>
@@ -73,6 +75,7 @@ export default function FloorBidDialog({
         setWasOpen(open);
         if (open) {
             setPaddle("");
+            setPicked(false);
             setAmount(pickedAmount);
             setFilter(defaultFilter());
             setError(null);
@@ -120,7 +123,7 @@ export default function FloorBidDialog({
         .filter(
             (bidder) =>
                 inTab(bidder) &&
-                (!query || bidder.paddle.toLowerCase().startsWith(query) || (showNames && bidder.name?.toLowerCase().includes(query)))
+                (!query || picked || bidder.paddle.toLowerCase().startsWith(query) || (showNames && bidder.name?.toLowerCase().includes(query)))
         )
         .sort(
             (a, b) =>
@@ -222,13 +225,19 @@ export default function FloorBidDialog({
                                 autoComplete="off"
                                 placeholder="Paddle number or name"
                                 value={paddle}
-                                onChange={(e) => setPaddle(e.target.value)}
+                                onChange={(e) => {
+                                    setPaddle(e.target.value);
+                                    setPicked(false);
+                                }}
                                 className="h-10 pr-9 pl-9 text-[14px] font-semibold"
                             />
                             {paddle && (
                                 <button
                                     type="button"
-                                    onClick={() => setPaddle("")}
+                                    onClick={() => {
+                                        setPaddle("");
+                                        setPicked(false);
+                                    }}
                                     title="Clear — show all bidders"
                                     aria-label="Clear the bidder"
                                     className="absolute top-1/2 right-2 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"
@@ -251,7 +260,10 @@ export default function FloorBidDialog({
                                             key={bidder.uuid ?? bidder.paddle}
                                             type="button"
                                             // clicking the picked paddle again deselects it and brings back the full list
-                                            onClick={() => setPaddle(selected ? "" : bidder.paddle)}
+                                            onClick={() => {
+                                                setPaddle(selected ? "" : bidder.paddle);
+                                                setPicked(!selected);
+                                            }}
                                             aria-pressed={selected}
                                             title={selected ? "Click to deselect" : undefined}
                                             className={cn(
@@ -292,6 +304,11 @@ export default function FloorBidDialog({
                                             <span className="truncate text-[12px] text-slate-600" title={(showNames && bidder.name) || undefined}>
                                                 {(showNames && bidder.name) || "Verified bidder"}
                                             </span>
+                                            {selected && (
+                                                <span className="mt-0.5 truncate text-[10px] font-medium text-slate-500">
+                                                    Selected · click again to deselect
+                                                </span>
+                                            )}
                                             {phone && (
                                                 <span className="mt-0.5 truncate text-[10px] font-semibold text-purple-700">
                                                     Phone bidder · interested
