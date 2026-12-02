@@ -1,7 +1,7 @@
 import prisma from "../libs/prisma.js";
 import { emitAll, emitTo, rooms } from "../libs/socket.js";
 import { serializeBigInt } from "../utils/serialize.js";
-import { freezeLotBidding, saveClosedLotBids, syncLotBidding } from "./bidding.services.js";
+import { applyBiddingLimitAfterWin, freezeLotBidding, saveClosedLotBids, syncLotBidding } from "./bidding.services.js";
 import { notifyLotWinner } from "./auctionMail.services.js";
 
 const httpError = (message, statusCode = 400) => {
@@ -200,6 +200,8 @@ const closingLot = async (lotUuid, work) => {
         // sold (hammered, or stopped over its reserve): tell the buyer. A lot can only become
         // SOLD once here — starting / stopping / hammering a sold lot throws above
         notifyLotWinner(lotUuid);
+        // the winner has less of their bidding limit left in this sale: their proxies on its other lots fit what's left
+        applyBiddingLimitAfterWin(lotUuid);
         return result;
     } catch (error) {
         if (frozen) await syncLotBidding(lotUuid).catch((err) => console.error(`[bidding] could not reopen lot ${lotUuid}:`, err));

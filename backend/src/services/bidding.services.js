@@ -294,10 +294,34 @@ export const invalidateBidderAccess = async ({ auctionId, lotUuids, revokedUserI
 
 // =====================================================================
 // BIDDING LIMIT (optional, per user — set on the user page)
-// No single bid, floor bid or proxy maximum may go above it. It's in one
-// currency; a lot in another currency can't be bid on while it's set (there
-// are no exchange rates to compare with). Cached in Redis like the eligible set.
+// A budget for each auction: what the user wins in a sale (hammer prices)
+// is taken off it, and no bid, floor bid or proxy maximum may go above what's
+// left. Every auction starts again from the full limit. E.g. a ₹1 Cr limit:
+// they win Lot 1 at ₹25 L, so on the sale's next lots they can bid up to ₹75 L.
+// It's in one currency; a lot in another currency can't be bid on while it's
+// set (there are no exchange rates to compare with). The limit is cached in
+// Redis like the eligible set; what's been won is read fresh for each check.
 // =====================================================================
+
+/** Winner rows that don't count against the budget (the sale was undone for them) */
+const UNCOUNTED_WIN_STATUSES = ["REFUNDED", "CANCELLED"];
+
+/** Hammer prices of the lots the user has won in this auction — what their limit has used up there */
+export const spentInAuction = async (userId, auctionId) => {
+    const { _sum } = await prisma.auctionWinner.aggregate({
+        where: { auctionId: BigInt(auctionId), winnerId: BigInt(userId), paymentStatus: { notIn: UNCOUNTED_WIN_STATUSES } },
+        _sum: { finalHammerPrice: true },
+    });
+    return Number(_sum.finalHammerPrice ?? 0);
+};
+
+/** What's left of the user's limit in this auction (null = no limit) */
+export const remainingLimit = async (userId, auctionId, limit) => {
+    const current = limit === undefined ? await getBiddingLimit(userId) : limit;
+    if (!current) return null;
+    const spent = auctionId ? await spentInAuction(userId, auctionId) : 0;
+    return { ...current, spent, remaining: Math.max(0, current.amount - spent) };
+};
 
 const BIDDING_LIMIT_TTL_SECONDS = 600;
 
@@ -322,11 +346,12 @@ export const invalidateBiddingLimit = async (userId) => {
 };
 
 /**
- * After a limit is set or lowered: proxies the user left on lots that haven't closed are brought
- * within it — a maximum above the limit is lowered to the limit (keeping its place in the queue),
- * and one on a lot in another currency is withdrawn. With no limit, nothing changes.
+ * After a limit is set or lowered, or the user wins a lot: proxies they left on lots that haven't
+ * closed are brought within what's left of the limit in each auction — a maximum above it is lowered
+ * to it (keeping its place in the queue), one with nothing left is withdrawn, and one on a lot in
+ * another currency is withdrawn. `auctionId` limits it to one sale. With no limit, nothing changes.
  */
-export const applyBiddingLimitToProxies = async ({ userId, limit }) => {
+export const applyBiddingLimitToProxies = async ({ userId, limit, auctionId = null }) => {
     if (!limit) return { capped: 0, withdrawn: 0 };
 
     const rows = await prisma.autoBid.findMany({
@@ -334,43 +359,76 @@ export const applyBiddingLimitToProxies = async ({ userId, limit }) => {
             bidderId: BigInt(userId),
             isActive: true,
             withdrawnAt: null,
-            item: { status: { in: [...PROXY_LOT_STATUSES, "ACTIVE"] } },
+            item: { status: { in: [...PROXY_LOT_STATUSES, "ACTIVE"] }, ...(auctionId ? { auctionId: BigInt(auctionId) } : {}) },
         },
         select: {
             id: true,
             maxAmount: true,
-            item: { select: { uuid: true, currency: { select: { code: true } }, auction: { select: { currency: { select: { code: true } } } } } },
+            item: {
+                select: {
+                    uuid: true,
+                    auctionId: true,
+                    currency: { select: { code: true } },
+                    auction: { select: { currency: { select: { code: true } } } },
+                },
+            },
         },
     });
 
+    // what's left of the limit in each auction the proxies are in
+    const remainingIn = new Map();
+    for (const row of rows) {
+        const key = row.item.auctionId.toString();
+        if (!remainingIn.has(key)) remainingIn.set(key, Math.max(0, limit.amount - (await spentInAuction(userId, key))));
+    }
+
     let capped = 0;
     let withdrawn = 0;
+    const withdraw = async (row, key, reason) => {
+        await redis.hdel(key, String(userId));
+        await prisma.autoBid.update({ where: { id: row.id }, data: { isActive: false, withdrawnAt: new Date(), withdrawnReason: reason } });
+        withdrawn++;
+    };
     for (const row of rows) {
         const code = row.item.currency?.code ?? row.item.auction.currency.code;
         const key = bidKeys.proxies(row.item.uuid);
+        const cap = remainingIn.get(row.item.auctionId.toString());
 
         if (code !== limit.currency) {
-            await redis.hdel(key, String(userId));
-            await prisma.autoBid.update({
-                where: { id: row.id },
-                data: { isActive: false, withdrawnAt: new Date(), withdrawnReason: `The bidder's bidding limit is in ${limit.currency}` },
-            });
-            withdrawn++;
-        } else if (Number(row.maxAmount) > limit.amount) {
+            await withdraw(row, key, `The bidder's bidding limit is in ${limit.currency}`);
+        } else if (cap <= 0) {
+            await withdraw(row, key, "The bidder has used up their bidding limit in this auction");
+        } else if (Number(row.maxAmount) > cap) {
             const live = await redis.hget(key, String(userId));
-            if (live) await redis.hset(key, String(userId), JSON.stringify({ ...JSON.parse(live), max: limit.amount }));
-            await prisma.autoBid.update({ where: { id: row.id }, data: { maxAmount: String(limit.amount) } });
+            if (live) await redis.hset(key, String(userId), JSON.stringify({ ...JSON.parse(live), max: cap }));
+            await prisma.autoBid.update({ where: { id: row.id }, data: { maxAmount: String(cap) } });
             capped++;
         }
     }
     return { capped, withdrawn };
 };
 
+/** After a lot is sold: the winner's proxies on the sale's other lots are brought within what's left of their limit */
+export const applyBiddingLimitAfterWin = async (lotUuid) => {
+    try {
+        const win = await prisma.auctionWinner.findFirst({
+            where: { item: { uuid: lotUuid } },
+            select: { auctionId: true, winnerId: true },
+        });
+        if (!win) return;
+        const limit = await getBiddingLimit(win.winnerId);
+        if (!limit) return;
+        await applyBiddingLimitToProxies({ userId: win.winnerId, limit, auctionId: win.auctionId });
+    } catch (error) {
+        console.error(`[bidding] could not apply the bidding limit after lot ${lotUuid} sold:`, error);
+    }
+};
+
 /**
- * Throws when `amount` (in the lot's currency) is over the user's limit. `who` words the message:
- * "you" for the bidder, or e.g. "Paddle #101" for the auctioneer's console.
+ * Throws when `amount` (in the lot's currency) is over what's left of the user's limit in the auction.
+ * `who` words the message: "you" for the bidder, or e.g. "Paddle #101" for the auctioneer's console.
  */
-const assertWithinBiddingLimit = async ({ userId, amount, currencyCode, who = null }) => {
+const assertWithinBiddingLimit = async ({ userId, auctionId, amount, currencyCode, who = null }) => {
     const limit = await getBiddingLimit(userId);
     if (!limit) return;
 
@@ -384,10 +442,23 @@ const assertWithinBiddingLimit = async ({ userId, amount, currencyCode, who = nu
             { biddingLimit: String(limit.amount), biddingLimitCurrency: limit.currency },
         );
     }
-    if (Number(amount) > limit.amount) {
-        throw httpError(who ? `${who} has a bidding limit of ${max} — this bid is above it` : `This is above your bidding limit of ${max}. Contact the auction house to raise it.`, 403, {
+    const { spent, remaining } = await remainingLimit(userId, auctionId, limit);
+    if (Number(amount) > remaining) {
+        const left = formatMoney(remaining, limit.currency);
+        const won = formatMoney(spent, limit.currency);
+        const message =
+            spent > 0
+                ? who
+                    ? `${who} has ${left} left of their ${max} limit in this auction (${won} already won) — this bid is above it`
+                    : `You have ${left} left of your ${max} bidding limit in this auction (${won} already won). This bid is above it — contact the auction house to raise it.`
+                : who
+                  ? `${who} has a bidding limit of ${max} — this bid is above it`
+                  : `This is above your bidding limit of ${max}. Contact the auction house to raise it.`;
+        throw httpError(message, 403, {
             biddingLimit: String(limit.amount),
             biddingLimitCurrency: limit.currency,
+            biddingLimitSpent: String(spent),
+            biddingLimitRemaining: String(remaining),
         });
     }
 };
@@ -573,7 +644,7 @@ const runForUser = async ({ mode, lotUuid, userId, amount, ip, userAgent }) => {
     if (!(await canBidInAuction(lot.auctionId, userId))) throw liveAccessError();
     if (!(await isVerifiedBidder(lotUuid, lot.lotId, userId))) throw await notVerifiedError(lot.lotId, userId);
     // a bid, or a proxy's maximum, can't go above the bidder's limit
-    await assertWithinBiddingLimit({ userId, amount, currencyCode: lot.currencyCode });
+    await assertWithinBiddingLimit({ userId, auctionId: lot.auctionId, amount, currencyCode: lot.currencyCode });
 
     return settleBid({ mode, lot, lotUuid, userId, amount, ip, userAgent });
 };
@@ -798,7 +869,7 @@ export const setProxyBidForBidderService = async ({ lotUuid, bidderUuid, maxAmou
 
     const lot = await ensureLotState(lotUuid);
     if (!(await isVerifiedBidder(lotUuid, lot.lotId, userId))) throw await staffNotVerifiedError(lot.lotId, userId, who);
-    await assertWithinBiddingLimit({ userId, amount: maxAmount, currencyCode: lot.currencyCode, who });
+    await assertWithinBiddingLimit({ userId, auctionId: lot.auctionId, amount: maxAmount, currencyCode: lot.currencyCode, who });
 
     // keep the IP / device the bidder last set it from (the IP checks are about bidders, not staff)
     const existing = await prisma.autoBid.findUnique({
@@ -853,7 +924,7 @@ const setDraftProxy = async ({ item, lotUuid, bidder, bidderUuid, userId, who, m
         select: { userId: true },
     });
     if (!eligible) throw await staffNotVerifiedError(item.id, userId, who);
-    await assertWithinBiddingLimit({ userId, amount: maxAmount, currencyCode, who });
+    await assertWithinBiddingLimit({ userId, auctionId: item.auction.id, amount: maxAmount, currencyCode, who });
 
     const startingPrice = Number(item.startingPrice);
     if (maxAmount < startingPrice) throw httpError(`The maximum bid must be at least ${formatMoney(startingPrice, currencyCode)}`, 400);
@@ -1011,7 +1082,7 @@ export const placeFloorBidService = async ({ lotUuid, paddleNumber, amount, ip, 
     if (!(await isVerifiedBidder(lotUuid, lot.lotId, userId))) {
         throw httpError(`Paddle ${paddle} isn't verified to bid on Lot #${lot.itemNumber}`, 403);
     }
-    await assertWithinBiddingLimit({ userId, amount, currencyCode: lot.currencyCode, who: `Paddle ${paddle}` });
+    await assertWithinBiddingLimit({ userId, auctionId: lot.auctionId, amount, currencyCode: lot.currencyCode, who: `Paddle ${paddle}` });
 
     const { result } = await settleBid({
         mode: "FLOOR",
@@ -2013,7 +2084,7 @@ export const placePhoneBidService = async ({ lotUuid, operatorId, bidderUuid, am
     if (!(await isVerifiedBidder(lotUuid, lot.lotId, userId))) {
         throw httpError(`Paddle ${paddle} isn't verified to bid on Lot #${lot.itemNumber}`, 403);
     }
-    await assertWithinBiddingLimit({ userId, amount, currencyCode: lot.currencyCode, who: `Paddle ${paddle}` });
+    await assertWithinBiddingLimit({ userId, auctionId: lot.auctionId, amount, currencyCode: lot.currencyCode, who: `Paddle ${paddle}` });
 
     const { result } = await settleBid({
         mode: "PHONE",

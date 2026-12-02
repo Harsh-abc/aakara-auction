@@ -210,10 +210,48 @@ export const getAllUsersService = async ({ page, limit, search, emailVerified, k
 
 
 
+/** Sales a bidding limit can still be used up in */
+const LIMIT_USAGE_AUCTION_STATUSES = ['SCHEDULED', 'PREVIEW', 'LIVE', 'PAUSED'];
+
+/**
+ * The bidding limit is a budget per auction: for each sale still running or coming up in which the
+ * user has won lots, what they've won there (hammer prices) and what's left of the limit.
+ */
+const biddingLimitUsage = async (userId, limit) => {
+    if (limit === null || limit === undefined) return [];
+    const wins = await prisma.auctionWinner.groupBy({
+        by: ['auctionId'],
+        where: {
+            winnerId: userId,
+            paymentStatus: { notIn: ['REFUNDED', 'CANCELLED'] },
+            auction: { status: { in: LIMIT_USAGE_AUCTION_STATUSES }, deletedAt: null },
+        },
+        _sum: { finalHammerPrice: true },
+        _count: { _all: true },
+    });
+    if (wins.length === 0) return [];
+    const auctions = await prisma.auction.findMany({
+        where: { id: { in: wins.map((w) => w.auctionId) } },
+        select: { id: true, uuid: true, title: true, status: true },
+    });
+    const byId = new Map(auctions.map((a) => [a.id.toString(), a]));
+    return wins.map((w) => {
+        const auction = byId.get(w.auctionId.toString());
+        const spent = Number(w._sum.finalHammerPrice ?? 0);
+        return {
+            auction: { uuid: auction?.uuid, title: auction?.title, status: auction?.status },
+            lotsWon: w._count._all,
+            spent: String(spent),
+            remaining: String(Math.max(0, Number(limit) - spent)),
+        };
+    });
+};
+
 export const getUserByIdService = async ({ uuid }) => {
     const user = await prisma.user.findFirst({
         where: { uuid, deletedAt: null },
         select: {
+            id: true,
             uuid: true,
             username: true,
             email: true,
@@ -293,8 +331,10 @@ export const getUserByIdService = async ({ uuid }) => {
         throw error;
     }
 
+    const { id, ...rest } = user;
     return serializeBigInt({
-        ...user,
+        ...rest,
+        biddingLimitUsage: await biddingLimitUsage(id, user.biddingLimit),
         failedLoginAttempts: Number(user.failedLoginAttempts),
         // staff review the newest document of each type; older rejected ones are history
         kyc: user.kyc && { ...user.kyc, documents: currentDocuments(user.kyc.documents) },

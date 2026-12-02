@@ -32,9 +32,10 @@ import { setBiddingLimit } from "@/services/operations/user.api"
 import type { RoleChangedBy, User } from "@/lib/types/user.types"
 
 /*
- * Bidding limit — optional, one per user, below "Verified for lots". While set, no bid, floor bid or
- * proxy maximum of theirs can go above it (the backend refuses them). It's in one currency: lots in
- * another currency can't be bid on while it's set.
+ * Bidding limit — optional, one per user, below "Verified for lots". It's a budget for each auction:
+ * the hammer prices of lots they win in a sale are taken off it, and no bid, floor bid or proxy maximum
+ * of theirs can go above what's left (the backend refuses them). Every auction starts from the full
+ * limit again. It's in one currency: lots in another currency can't be bid on while it's set.
  */
 
 const personName = (person: Pick<User, "username" | "profile"> | RoleChangedBy) => {
@@ -86,12 +87,13 @@ export function BiddingLimit({ user }: { user: User }) {
     const hasLimit = user.biddingLimit != null
     const limitCurrency = user.biddingLimitCurrency ?? "INR"
     const canEdit = myRole === "SUPER_ADMIN"
+    const usage = user.biddingLimitUsage ?? []
     const name = personName(user)
 
     const by = user.biddingLimitSetBy ? ` by ${personName(user.biddingLimitSetBy)}` : ""
     const when = user.biddingLimitSetAt ? ` on ${formatDateTime(user.biddingLimitSetAt)}` : ""
     const message = hasLimit
-        ? `Set${by}${when}. They can't place a bid, floor bid or maximum (proxy) bid above this. Lots in other currencies can't be bid on while it's set.`
+        ? `Set${by}${when}. A budget for each auction: lots they win there are taken off it, and they can't bid (online, floor or proxy) above what's left. Each auction starts from the full limit. Lots in other currencies can't be bid on while it's set.`
         : "No bidding limit. They can bid any amount on the lots they're verified for."
 
     const openEdit = () => {
@@ -144,6 +146,34 @@ export function BiddingLimit({ user }: { user: User }) {
                             {hasLimit ? `Bidding limit: ${formatMoney(user.biddingLimit!, limitCurrency)}` : "No bidding limit"}
                         </h2>
                         <p className="text-[13px] text-[#414141]">{message}</p>
+                        {hasLimit && usage.length > 0 && (
+                            <ul className="mt-2 flex flex-col gap-1.5">
+                                {usage.map((row) => {
+                                    const used = Math.min(100, (Number(row.spent) / Number(user.biddingLimit)) * 100)
+                                    return (
+                                        <li key={row.auction.uuid} className="rounded-[8px] bg-white/70 px-3 py-2 text-[12px] text-[#414141]">
+                                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                                                <span className="font-semibold">
+                                                    {row.auction.title}
+                                                    <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                                                        · won {row.lotsWon} lot{row.lotsWon === 1 ? "" : "s"}
+                                                    </span>
+                                                </span>
+                                                <span>
+                                                    Used <b>{formatMoney(row.spent, limitCurrency)}</b> · Left{" "}
+                                                    <b className={Number(row.remaining) > 0 ? "text-[#15803D]" : "text-red-600"}>
+                                                        {formatMoney(row.remaining, limitCurrency)}
+                                                    </b>
+                                                </span>
+                                            </div>
+                                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#F3E8C8]">
+                                                <div className="h-full rounded-full bg-[#B45309]" style={{ width: `${used}%` }} />
+                                            </div>
+                                        </li>
+                                    )
+                                })}
+                            </ul>
+                        )}
                     </div>
                 </div>
 
@@ -184,8 +214,9 @@ export function BiddingLimit({ user }: { user: User }) {
                             {hasLimit ? "Change bidding limit" : "Set bidding limit"}
                         </DialogTitle>
                         <DialogDescription className="text-[13px] text-[#62666F]">
-                            {name} won&apos;t be able to bid above this amount, online, from the floor or as a maximum
-                            (proxy) bid. Maximum bids they&apos;ve already left above it are lowered to the limit.
+                            {name}&apos;s budget in each auction. Lots they win in a sale are taken off it, and they
+                            can&apos;t bid above what&apos;s left, online, from the floor or as a maximum (proxy) bid. Maximum
+                            bids they&apos;ve already left above it are lowered to fit.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -223,7 +254,7 @@ export function BiddingLimit({ user }: { user: User }) {
 
                         {Number(amount) > 0 && (
                             <p className="-mt-3 text-[13px] text-[#414141]">
-                                Highest bid allowed: <b>{formatMoney(amount, currency)}</b>
+                                Budget per auction: <b>{formatMoney(amount, currency)}</b>, less what they win there
                             </p>
                         )}
 

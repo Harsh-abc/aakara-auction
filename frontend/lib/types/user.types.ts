@@ -78,11 +78,13 @@ export interface User {
     // "Phone bidder" is on while phoneBidderAt is set (purple paddles on the Bidders page); who set it only on GET /users/:uuid
     phoneBidderAt?: string | null;
     phoneBidderBy?: RoleChangedBy | null;
-    // only on GET /users/:uuid — the most any one bid of theirs may be (null = no limit), and who last set it
+    // only on GET /users/:uuid — their budget in each auction (null = no limit): lots they win there are taken off it
     biddingLimit?: string | null;
     biddingLimitCurrency?: string | null;
     biddingLimitSetAt?: string | null;
     biddingLimitSetBy?: RoleChangedBy | null;
+    /** sales still running or coming up where they've won lots: what's been used and what's left of the limit */
+    biddingLimitUsage?: BiddingLimitUsage[];
     profile: UserProfile | null;
     kyc: UserKyc | null;
     // only when the list is filtered by auction — the user's registration for it
@@ -389,4 +391,13 @@ export interface CreateUserResponse {
         kycStatus: string;
         createdAt: string;
     };
+}
+
+export interface BiddingLimitUsage {
+    auction: { uuid: string; title: string; status: string };
+    lotsWon: number;
+    /** hammer prices won in the auction */
+    spent: string;
+    /** what's left of the limit there */
+    remaining: string;
 }
