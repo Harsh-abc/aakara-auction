@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { WifiLow, WifiOff, X } from "lucide-react"
+import { RotateCw, WifiLow, WifiOff, X } from "lucide-react"
 
 import { useNetworkHealth, type NetReason } from "@/hooks/useNetworkHealth"
 import { cn } from "@/lib/utils"
@@ -71,6 +71,18 @@ export function NetworkBanner({ audience, className }: { audience: Audience; cla
         >
             <Icon className="mt-0.5 size-4 shrink-0" />
             <p className="flex-1">{offline ? MESSAGES[audience].offline : MESSAGES[audience].weak(reason, bidDelayMs)}</p>
+            {/* TEMPORARY: reloads the whole page — remove once the live pages recover on their own reliably */}
+            <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className={cn(
+                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium leading-4 transition-colors",
+                    offline ? "border-red-300 bg-white text-red-700 hover:bg-red-100" : "border-[#d0a55d] bg-white text-[#0d0d0d] hover:bg-[#fbe2bd]"
+                )}
+            >
+                <RotateCw className="size-3.5" />
+                Refresh
+            </button>
             {/* being offline can't be waved away, it affects every bid */}
             {!offline && (
                 <button type="button" onClick={() => setDismissed(true)} aria-label="Dismiss" className="shrink-0 cursor-pointer opacity-60 hover:opacity-100">
