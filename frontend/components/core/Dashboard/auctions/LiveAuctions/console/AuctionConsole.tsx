@@ -3,8 +3,17 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { AlertTriangle, ChevronRight, Gavel, ImageOff, Loader2, PauseCircle, Play, RefreshCw } from "lucide-react";
+import { AlertTriangle, ChevronRight, Gavel, ImageOff, Loader2, PauseCircle, Play, RefreshCw, Square } from "lucide-react";
 
+import {
+    AlertDialog,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useAppDispatch, useAppSelector } from "@/hooks/redux";
 import { NetworkBanner } from "@/components/common/NetworkBanner";
@@ -59,6 +68,8 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
     const [picked, setPicked] = useState<string | null>(null);
     const [floorOpen, setFloorOpen] = useState(false);
     const [hammerOpen, setHammerOpen] = useState(false);
+    // "Stop · mark unsold" confirmation
+    const [stopFor, setStopFor] = useState<string | null>(null); // the lot uuid
     const [busy, setBusy] = useState<"floor" | "proxy" | "hammer" | null>(null);
     // what placing the proxy bids did when Sell was clicked (null = the lot has no proxies: the usual hammer)
     const [proxyStep, setProxyStep] = useState<ProxyStep | null>(null);
@@ -200,6 +211,20 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
             toast.success(res.message);
         } catch (err) {
             toast.error(typeof err === "string" ? err : "Could not start the lot. Try again.");
+        } finally {
+            refetch();
+        }
+    };
+
+    // a lot nobody bid on: stop it — the server closes it as UNSOLD — and the console moves on to "Start the next lot"
+    const stopUnsold = async () => {
+        if (!lot) return;
+        try {
+            const res = await dispatch(setLotLive({ lotUuid: lot.uuid, action: "stop" })).unwrap();
+            toast.success(res.message);
+            setStopFor(null);
+        } catch (err) {
+            toast.error(typeof err === "string" ? err : "Could not stop the lot. Try again.");
         } finally {
             refetch();
         }
@@ -373,6 +398,24 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
                     {canControl && lot && position && (
                         <CalloutPanel lot={lot} position={position} code={code} token={token} disabled={paused} />
                     )}
+                    {canControl && lot && position && !hasBids && (
+                        <div className="flex items-center justify-between gap-2 rounded-[8px] border border-red-100 bg-red-50/50 px-3 py-2">
+                            <span className="text-[11px] leading-tight text-slate-500">No bids · stop to mark unsold</span>
+                            <Button
+                                type="button"
+                                className="h-7 gap-1.5 rounded-[6px] bg-[#E10000] px-3 text-[12px] font-medium text-white hover:bg-[#E10000]/90"
+                                disabled={busy !== null || lotControlUuid === lot.uuid}
+                                onClick={() => setStopFor(lot.uuid)}
+                            >
+                                {lotControlUuid === lot.uuid ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                    <Square className="h-3 w-3 fill-current" />
+                                )}
+                                Stop
+                            </Button>
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -388,6 +431,36 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
                         busy={busy === "hammer"}
                         onConfirm={confirmHammer}
                     />
+                    <AlertDialog
+                        open={stopFor === lot.uuid}
+                        onOpenChange={(open) => lotControlUuid !== lot.uuid && setStopFor(open ? lot.uuid : null)}
+                    >
+                        <AlertDialogContent>
+                            <AlertDialogHeader>
+                                <AlertDialogTitle className="flex items-center gap-2 text-[16px] font-semibold text-[#414141]">
+                                    <Square className="h-4 w-4 fill-[#E10000] text-[#E10000]" />
+                                    Stop Lot #{lot.itemNumber}?
+                                </AlertDialogTitle>
+                                <AlertDialogDescription>
+                                    {lot.title} has no bids. Stopping it closes the lot as <b>unsold</b> — it can be re-offered later.
+                                    {data.proxyBook.count > 0 &&
+                                        ` Its ${data.proxyBook.count} proxy bid${data.proxyBook.count === 1 ? "" : "s"} won't be placed — use Sell (Hammer) to let them bid.`}
+                                </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                                <AlertDialogCancel disabled={lotControlUuid === lot.uuid}>Cancel</AlertDialogCancel>
+                                <Button
+                                    type="button"
+                                    className="bg-[#E10000] text-white hover:bg-[#E10000]/90"
+                                    disabled={lotControlUuid === lot.uuid}
+                                    onClick={stopUnsold}
+                                >
+                                    {lotControlUuid === lot.uuid && <Loader2 className="h-4 w-4 animate-spin" />}
+                                    {lotControlUuid === lot.uuid ? "Stopping…" : "Stop & mark unsold"}
+                                </Button>
+                            </AlertDialogFooter>
+                        </AlertDialogContent>
+                    </AlertDialog>
                     <FloorBidDialog
                         open={floorOpen}
                         onOpenChange={setFloorOpen}
