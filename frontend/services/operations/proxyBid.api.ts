@@ -3,6 +3,7 @@ import { biddingEndPoints } from "../api"
 import type {
     LotProxies,
     LotProxyBidder,
+    LotProxyLadder,
     ProxyBidFilters,
     ProxyBidPage,
     ProxyBidSummary,
@@ -76,9 +77,13 @@ export async function getStaffProxyOptions(token: string | null): Promise<StaffP
 }
 
 // super admin: bidders verified on a lot, with their paddle and any proxy they already hold
-export async function getLotProxyBidders(lotUuid: string, token: string | null): Promise<LotProxyBidder[]> {
+export async function getLotProxyBidders(
+    lotUuid: string,
+    token: string | null
+): Promise<{ bidders: LotProxyBidder[]; ladder: LotProxyLadder }> {
     const response = await apiConnector({ method: "GET", url: LOT_PROXY_BIDDERS_API(lotUuid), header: authHeader(token) })
-    return response.data.data.bidders
+    const { bidders, ladder } = response.data.data
+    return { bidders, ladder: ladder ?? { options: [], moreOptions: [] } }
 }
 
 // super admin: set or change a bidder's proxy (maximum) bid on a lot

@@ -1116,9 +1116,35 @@ export const getStaffProxyOptionsService = async () => {
 export const getLotProxyBiddersService = async ({ lotUuid }) => {
     const item = await prisma.auctionItem.findUnique({
         where: { uuid: lotUuid },
-        select: { id: true, auctionId: true, auction: { select: { deletedAt: true } } },
+        select: {
+            id: true,
+            auctionId: true,
+            startingPrice: true,
+            estimateLow: true,
+            estimateHigh: true,
+            auction: {
+                select: {
+                    deletedAt: true,
+                    rules: {
+                        where: { ruleType: "BID_INCREMENT", isActive: true },
+                        select: { valueType: true, rangeMin: true, rangeMax: true, value: true },
+                    },
+                },
+            },
+        },
     });
     if (!item || item.auction.deletedAt) throw httpError("Lot not found", 404);
+
+    // the maximums to pick from, following the sale's increment rules: from the starting price (the lot hasn't
+    // opened) up to 5× the high estimate — the rest behind "View more" (as bidders see on the lot page)
+    const rules = item.auction.rules.map((rule) => ({
+        valueType: rule.valueType,
+        rangeMin: decimalOrNull(rule.rangeMin),
+        rangeMax: decimalOrNull(rule.rangeMax),
+        value: Number(rule.value),
+    }));
+    const estimate = Number(item.estimateHigh ?? item.estimateLow ?? item.startingPrice);
+    const ladder = proxyBidOptions(Number(item.startingPrice), rules, estimate * PROXY_ESTIMATE_MULTIPLE);
 
     const rows = await prisma.lotBidder.findMany({
         where: { itemId: item.id, ...ELIGIBLE_LOT_BIDDER_WHERE },
@@ -1158,7 +1184,7 @@ export const getLotProxyBiddersService = async ({ lotUuid }) => {
             proxyMax: proxyOf.get(user.id.toString()) ?? null,
         }))
         .sort((a, b) => (Number(a.paddle) || Infinity) - (Number(b.paddle) || Infinity) || (a.name ?? "").localeCompare(b.name ?? ""));
-    return { bidders };
+    return { bidders, ladder: { options: ladder.options.map(String), moreOptions: ladder.moreOptions.map(String) } };
 };
 
 // =====================================================================

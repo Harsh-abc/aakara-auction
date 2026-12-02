@@ -147,6 +147,13 @@ export interface LotProxyBidder {
     proxyMax: string | null
 }
 
+/** the maximums to pick from on a lot, following the sale's increment rules (starting price → 5× the high estimate) */
+export interface LotProxyLadder {
+    options: string[]
+    /** the steps after those ("View more") */
+    moreOptions: string[]
+}
+
 export interface ProxyBidFilters {
     search?: string
     auctionUuid?: string

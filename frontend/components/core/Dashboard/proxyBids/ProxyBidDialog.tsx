@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { getErrorMessage } from "@/lib/apiError"
 import { AUCTION_STATUS_LABELS } from "@/lib/constants/auctionStatus"
-import type { LotProxyBidder, ProxyBidRow, StaffProxyAuction } from "@/lib/types/proxyBid.types"
+import type { LotProxyBidder, LotProxyLadder, ProxyBidRow, StaffProxyAuction } from "@/lib/types/proxyBid.types"
 import { cn } from "@/lib/utils"
 import { getLotProxyBidders, getStaffProxyOptions, setProxyBidForBidder } from "@/services/operations/proxyBid.api"
 
@@ -35,7 +35,14 @@ export function ProxyBidDialog({ open, onOpenChange, token, editing, onSaved }: 
     const [optionsError, setOptionsError] = useState<string | null>(null)
     const [auctionUuid, setAuctionUuid] = useState("")
     const [lotUuid, setLotUuid] = useState("")
-    const [bidders, setBidders] = useState<{ lotUuid: string; list: LotProxyBidder[] | null; error: string | null } | null>(null)
+    const [bidders, setBidders] = useState<{
+        lotUuid: string
+        list: LotProxyBidder[] | null
+        ladder: LotProxyLadder | null
+        error: string | null
+    } | null>(null)
+    // the ladder shows the steps past 5× the high estimate too
+    const [showMore, setShowMore] = useState(false)
     const [bidderUuid, setBidderUuid] = useState("")
     const [query, setQuery] = useState("")
     const [amount, setAmount] = useState("")
@@ -54,6 +61,7 @@ export function ProxyBidDialog({ open, onOpenChange, token, editing, onSaved }: 
             setAmount(editing ? editing.maxAmount : "")
             setError(null)
             setBidders(null)
+            setShowMore(false)
             setOptionsError(null)
         }
     }
@@ -72,27 +80,41 @@ export function ProxyBidDialog({ open, onOpenChange, token, editing, onSaved }: 
         }
     }, [open, adding, token])
 
-    // the picked lot's verified bidders
+    // the lot's verified bidders and its increment ladder (when editing: only the ladder is used)
+    const ladderLot = editing ? editing.lot.uuid : lotUuid
     useEffect(() => {
-        if (!open || !adding || !lotUuid) return
+        if (!open || !ladderLot) return
         let cancelled = false
-        getLotProxyBidders(lotUuid, token)
-            .then((list) => !cancelled && setBidders({ lotUuid, list, error: null }))
-            .catch((err) => !cancelled && setBidders({ lotUuid, list: null, error: getErrorMessage(err, "Could not load the bidders") }))
+        getLotProxyBidders(ladderLot, token)
+            .then(({ bidders: list, ladder }) => !cancelled && setBidders({ lotUuid: ladderLot, list, ladder, error: null }))
+            .catch(
+                (err) =>
+                    !cancelled &&
+                    setBidders({ lotUuid: ladderLot, list: null, ladder: null, error: getErrorMessage(err, "Could not load the bidders") })
+            )
         return () => {
             cancelled = true
         }
-    }, [open, adding, lotUuid, token])
+    }, [open, ladderLot, token])
 
     const auction = auctions?.find((a) => a.uuid === auctionUuid) ?? null
     const lot = auction?.lots.find((l) => l.uuid === lotUuid) ?? null
-    const lotBidders = bidders?.lotUuid === lotUuid ? bidders : null
+    const lotBidders = bidders?.lotUuid === ladderLot ? bidders : null
     const bidder = lotBidders?.list?.find((b) => b.uuid === bidderUuid) ?? null
 
     // what the form is about, in either mode
     const currency = editing ? editing.currency.code : lot?.currencyCode ?? "INR"
     const minimum = editing ? editing.lot.startingPrice : lot?.startingPrice ?? null
     const currentMax = editing ? editing.maxAmount : bidder?.proxyMax ?? null
+
+    // the maximums to pick from: each step of the sale's increments; the current maximum is always listed
+    const ladder = lotBidders?.ladder ?? null
+    const steps = ladder ? [...ladder.options, ...(showMore ? ladder.moreOptions : [])] : []
+    const amountKey = amount && Number(amount) > 0 ? String(Number(amount)) : ""
+    if (amountKey && steps.length > 0 && !steps.includes(amountKey)) {
+        steps.push(amountKey)
+        steps.sort((a, b) => Number(a) - Number(b))
+    }
 
     const q = query.trim().replace(/^#/, "").toLowerCase()
     const shownBidders = (lotBidders?.list ?? []).filter(
@@ -314,15 +336,54 @@ export function ProxyBidDialog({ open, onOpenChange, token, editing, onSaved }: 
                         <label htmlFor="proxy-amount" className="text-[12px] font-medium text-slate-600">
                             Maximum bid ({currency})
                         </label>
-                        <Input
-                            id="proxy-amount"
-                            type="number"
-                            min={minimum ?? undefined}
-                            step="any"
-                            value={amount}
-                            onChange={(e) => setAmount(e.target.value)}
-                            className="h-11 text-[16px] font-semibold tabular-nums"
-                        />
+                        {steps.length > 0 ? (
+                            <Select
+                                value={amountKey || null}
+                                onValueChange={(value) => {
+                                    if (!value) return
+                                    setAmount(String(value))
+                                    setError(null)
+                                }}
+                            >
+                                <SelectTrigger id="proxy-amount" className="h-11! w-full bg-white text-[16px] font-semibold tabular-nums">
+                                    <SelectValue>{amountKey ? money(amountKey, currency) : "Pick the maximum bid"}</SelectValue>
+                                </SelectTrigger>
+                                <SelectContent className="max-h-72 bg-white" alignItemWithTrigger={false}>
+                                    <SelectGroup>
+                                        {steps.map((step, index) => (
+                                            <SelectItem key={step} value={step} className="py-1.5 text-[14px] tabular-nums">
+                                                {money(step, currency)}
+                                                {index === 0 && <span className="text-[11px] text-slate-500">· starting price</span>}
+                                                {currentMax !== null && Number(step) === Number(currentMax) && <span className="text-[11px] text-[#7b365d]">· current maximum</span>}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectGroup>
+                                </SelectContent>
+                            </Select>
+                        ) : (
+                            <Input
+                                id="proxy-amount"
+                                type="number"
+                                min={minimum ?? undefined}
+                                step="any"
+                                value={amount}
+                                disabled={Boolean(ladderLot) && !lotBidders}
+                                placeholder={ladderLot && !lotBidders ? "Loading the increments…" : undefined}
+                                onChange={(e) => setAmount(e.target.value)}
+                                className="h-11 text-[16px] font-semibold tabular-nums"
+                            />
+                        )}
+                        {ladder && ladder.moreOptions.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setShowMore((v) => !v)}
+                                className="w-fit cursor-pointer text-[11px] font-medium text-[#7B2D52] hover:underline"
+                            >
+                                {showMore
+                                    ? "Show fewer amounts"
+                                    : `View more amounts — up to ${money(ladder.moreOptions.at(-1)!, currency)}`}
+                            </button>
+                        )}
                         <p className="text-[11px] text-slate-500">
                             {Number(amount) > 0 ? money(amount, currency) : "—"}
                             {minimum && ` · minimum ${money(minimum, currency)}`}
