@@ -257,6 +257,15 @@ export interface AuctionConsole {
     floorBidders: (BidderRef & { paddle: string; proxyMax: string | null; phoneBidder: boolean; phoneInterest: boolean })[]
     /** proxy bids on the live lot, placed when the auctioneer clicks Sell */
     proxyBook: { count: number; topMax: string | null }
+    /** the sale's BID_INCREMENT rules (empty: the house increment chart applies) */
+    incrementRules?: IncrementRule[]
+}
+
+export interface IncrementRule {
+    valueType: "FIXED" | "PERCENTAGE"
+    rangeMin: number | string | null
+    rangeMax: number | string | null
+    value: number | string
 }
 
 // ---------------------------------------------------------------------

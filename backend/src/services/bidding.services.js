@@ -1577,6 +1577,8 @@ export const getAuctionConsoleService = async ({ auctionUuid }) => {
         bids: ladder.map((bid) => ({ ...toPublicBid(lotUuid, bid), bidder: bidders.get(String(bid.u)) ?? null })),
         floorBidders,
         proxyBook,
+        // the sale's BID_INCREMENT rules, so the console can list every valid step (the floor-bid amount dropdown)
+        incrementRules: state ? JSON.parse(state.rules || "[]") : [],
     });
 };
 

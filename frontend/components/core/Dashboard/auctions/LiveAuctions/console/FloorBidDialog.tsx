@@ -6,9 +6,11 @@ import { Bot, Check, Hand, Loader2, Phone, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { AuctionConsole, ConsolePosition } from "@/lib/types/bidding.types";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { AuctionConsole, ConsolePosition, IncrementRule } from "@/lib/types/bidding.types";
 import { cn } from "@/lib/utils";
 
+import { bidSteps } from "./bidSteps";
 import { money, paddleLabel, sourceBadge, useShowBidderNames } from "./consoleDisplay";
 
 interface FloorBidDialogProps {
@@ -20,6 +22,10 @@ interface FloorBidDialogProps {
     amount: string;
     /** smallest valid bid right now */
     nextBid: string;
+    /** the sale's increment rules — the amount dropdown lists every step from the next bid */
+    incrementRules: IncrementRule[];
+    /** the highest amount listed: 5× the lot's high estimate */
+    maxAmount: number;
     floorBidders: AuctionConsole["floorBidders"];
     /** the lot's bids, newest first — paddles that bid lately go to the top of the list */
     recentBids: AuctionConsole["bids"];
@@ -44,6 +50,8 @@ export default function FloorBidDialog({
     currency,
     amount: pickedAmount,
     nextBid,
+    incrementRules,
+    maxAmount,
     floorBidders,
     recentBids,
     currentBid,
@@ -97,6 +105,13 @@ export default function FloorBidDialog({
             }
             setError(null);
         }
+    }
+
+    // every valid bid from the next ask up to 5× the high estimate; the picked amount is always listed
+    const steps = bidSteps(Number(nextBid), maxAmount, incrementRules).map(String);
+    if (Number(amount) >= Number(nextBid) && !steps.includes(String(Number(amount)))) {
+        steps.push(String(Number(amount)));
+        steps.sort((a, b) => Number(a) - Number(b));
     }
 
     const query = paddle.trim().replace(/^#/, "").toLowerCase();
@@ -366,20 +381,28 @@ export default function FloorBidDialog({
                         <label htmlFor="floor-amount" className="text-[12px] font-medium text-slate-600">
                             Amount ({currency})
                         </label>
-                        <Input
-                            id="floor-amount"
-                            type="number"
-                            min={nextBid}
-                            step="any"
-                            value={amount}
-                            onChange={(e) => {
-                                setAmount(e.target.value);
+                        <Select
+                            value={String(Number(amount))}
+                            onValueChange={(value) => {
+                                if (!value) return;
+                                setAmount(String(value));
                                 setEdited(true);
                             }}
-                            className="h-11 text-[16px] font-semibold tabular-nums"
-                        />
+                        >
+                            <SelectTrigger id="floor-amount" className="h-11! w-full cursor-pointer text-[16px] font-semibold tabular-nums">
+                                <SelectValue>{(value: string) => money(value, currency)}</SelectValue>
+                            </SelectTrigger>
+                            <SelectContent className="max-h-72" alignItemWithTrigger={false}>
+                                {steps.map((step, index) => (
+                                    <SelectItem key={step} value={step} className="cursor-pointer py-1.5 text-[14px] tabular-nums">
+                                        {money(step, currency)}
+                                        {index === 0 && <span className="text-[11px] text-slate-500">· next bid</span>}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                         <p className="text-[11px] text-slate-500">
-                            {Number(amount) > 0 ? money(amount, currency) : "—"} · minimum {money(nextBid, currency)}
+                            Increment steps from {money(nextBid, currency)} up to {money(maxAmount, currency)} (5× the high estimate)
                         </p>
                     </div>
 

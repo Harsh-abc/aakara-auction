@@ -395,6 +395,9 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
                         currency={code}
                         amount={selectedAmount ?? position.nextBid}
                         nextBid={position.nextBid}
+                        incrementRules={data.incrementRules ?? []}
+                        // same cap as the proxy maximums: 5× the high estimate (the low one, or the starting price, when there's none)
+                        maxAmount={5 * Number(lot.estimateHigh ?? lot.estimateLow ?? lot.startingPrice)}
                         floorBidders={data.floorBidders}
                         recentBids={data.bids}
                         currentBid={position.currentBid}
