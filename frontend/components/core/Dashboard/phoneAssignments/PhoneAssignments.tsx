@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import toast from "react-hot-toast"
-import { ArrowRight, Loader2, Phone, PhoneCall, Search, X } from "lucide-react"
+import { ArrowRight, Layers, Loader2, Phone, PhoneCall, Search, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils"
 import { assignPhoneBidder, getPhoneAssignments, removePhoneAssignment } from "@/services/operations/bidding.api"
 
 import { DASHBOARD_TIME_ZONE, PanelMessage } from "../home/dashboardUi"
+import { BulkAssignDialog } from "./BulkAssignDialog"
 
 const day = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: DASHBOARD_TIME_ZONE })
 
@@ -40,6 +41,7 @@ export function PhoneAssignments() {
     const [reload, setReload] = useState(0)
     const [filter, setFilter] = useState<Filter>("with-phone")
     const [search, setSearch] = useState("")
+    const [bulkOpen, setBulkOpen] = useState(false)
     // loading until the read for the current auction + reload has come back
     const requestKey = `${auctionUuid ?? ""}|${reload}`
     const [loadedKey, setLoadedKey] = useState<string | null>(null)
@@ -160,7 +162,25 @@ export function PhoneAssignments() {
                         </button>
                     ))}
                 </div>
+                <Button
+                    type="button"
+                    className="ml-auto h-9 gap-1.5 bg-[#7C3AED] px-3 text-[12px] text-white hover:bg-[#7C3AED]/90"
+                    disabled={activeOperators.length === 0 || withPhone === 0}
+                    onClick={() => setBulkOpen(true)}
+                >
+                    <Layers className="h-3.5 w-3.5" />
+                    Bulk assign
+                </Button>
             </div>
+
+            <BulkAssignDialog
+                open={bulkOpen}
+                onOpenChange={setBulkOpen}
+                lots={data.lots}
+                operators={activeOperators}
+                token={token}
+                onDone={refresh}
+            />
 
             {lots.length === 0 ? (
                 <PanelMessage>
