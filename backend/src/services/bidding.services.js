@@ -1645,7 +1645,12 @@ export const getPhoneConsoleService = async ({ auctionUuid, operatorId }) => {
             bidder: { select: { ...PERSON_NAME_SELECT, auctionParticipations: { where: { auctionId: auction.id }, select: { paddleNumber: true } } } },
         },
     });
-    const lineOf = new Map(lines.map((line) => [line.itemId.toString(), line.bidder]));
+    // an operator can be on the line with several phone bidders on a lot
+    const linesOf = new Map();
+    for (const line of lines) {
+        const key = line.itemId.toString();
+        linesOf.set(key, [...(linesOf.get(key) ?? []), line.bidder]);
+    }
 
     return serializeBigInt({
         auction: {
@@ -1657,14 +1662,13 @@ export const getPhoneConsoleService = async ({ auctionUuid, operatorId }) => {
             closedLots: auction.items.filter((lot) => CLOSED_LOT_STATUSES.includes(lot.status)).length,
         },
         liveLotUuid: auction.items.find((lot) => lot.status === "ACTIVE")?.uuid ?? null,
-        lots: auction.items.map(({ id, ...lot }) => {
-            const bidder = lineOf.get(id.toString());
-            return {
-                ...lot,
-                canAssign: PHONE_LINE_LOT_STATUSES.includes(lot.status),
-                myBidder: bidder ? { uuid: bidder.uuid, paddle: paddleIn(bidder), name: displayName(bidder) } : null,
-            };
-        }),
+        lots: auction.items.map(({ id, ...lot }) => ({
+            ...lot,
+            canAssign: PHONE_LINE_LOT_STATUSES.includes(lot.status),
+            myBidders: (linesOf.get(id.toString()) ?? [])
+                .map((bidder) => ({ uuid: bidder.uuid, paddle: paddleIn(bidder), name: displayName(bidder) }))
+                .sort(byPaddle),
+        })),
     });
 };
 
@@ -1743,9 +1747,9 @@ export const getPhoneConsoleLotService = async ({ lotUuid, operatorId }) => {
     ]);
     const me = String(operatorId);
     const lineOf = new Map(lines.map((line) => [line.bidderId.toString(), line]));
-    const myLine = lines.find((line) => line.operatorId.toString() === me) ?? null;
+    const myBidderIds = new Set(lines.filter((line) => line.operatorId.toString() === me).map((line) => line.bidderId.toString()));
 
-    // the caller's bidder first, then those interested in the lot, then by paddle
+    // the caller's bidders first, then those interested in the lot, then by paddle
     const phoneBidders = rows
         .map(({ user, phoneInterestAt }) => {
             const line = lineOf.get(user.id.toString());
@@ -1757,12 +1761,12 @@ export const getPhoneConsoleLotService = async ({ lotUuid, operatorId }) => {
                 phoneInterest: phoneInterestAt !== null,
                 proxyMax: raw ? String(JSON.parse(raw).max) : null,
                 line: line ? { mine: line.operatorId.toString() === me, operator: displayName(line.operator) } : null,
-                mine: Boolean(myLine && myLine.bidderId === user.id),
+                mine: myBidderIds.has(user.id.toString()),
             };
         })
         .filter((bidder) => bidder.paddle)
         .sort((a, b) => Number(b.mine) - Number(a.mine) || Number(b.phoneInterest) - Number(a.phoneInterest) || byPaddle(a, b));
-    const mine = phoneBidders.find((bidder) => bidder.mine) ?? null;
+    const mine = phoneBidders.filter((bidder) => bidder.mine);
 
     const { images, category, id, auction: _auction, ...lotFields } = lot; // eslint-disable-line no-unused-vars
     return serializeBigInt({
@@ -1785,7 +1789,8 @@ export const getPhoneConsoleLotService = async ({ lotUuid, operatorId }) => {
         bids: ladder.map((bid) => ({ ...toPublicBid(lotUuid, bid), bidder: bidders.get(String(bid.u)) ?? null })),
         proxyBook: { count: proxyMaxes.length, topMax: proxyMaxes.length ? String(Math.max(...proxyMaxes)) : null },
         phoneBidders: phoneBidders.map(({ mine: _mine, ...bidder }) => bidder), // eslint-disable-line no-unused-vars
-        myBidder: mine ? { uuid: mine.uuid, paddle: mine.paddle, name: mine.name } : null,
+        // the phone bidders on the caller's line for this lot (an operator can have several)
+        myBidders: mine.map((bidder) => ({ uuid: bidder.uuid, paddle: bidder.paddle, name: bidder.name })),
     });
 };
 
@@ -1911,7 +1916,7 @@ export const getPhoneAssignmentsService = async ({ auctionUuid }) => {
     });
 };
 
-/** Put a phone bidder on an operator's line for a lot (replaces whoever that operator had on it) */
+/** Put a phone bidder on an operator's line for a lot (an operator can have several bidders on a lot) */
 export const assignPhoneBidderService = async ({ lotUuid, operatorUuid, bidderUuid, assignedById }) => {
     const lot = await phoneLineLot(lotUuid);
     if (!PHONE_LINE_LOT_STATUSES.includes(lot.status)) {
@@ -1931,12 +1936,14 @@ export const assignPhoneBidderService = async ({ lotUuid, operatorUuid, bidderUu
     if (taken && taken.operatorId !== operator.id) {
         throw httpError(`Paddle #${paddle} is already assigned to ${displayName(taken.operator) ?? "another operator"} for Lot #${lot.itemNumber}`, 409);
     }
+    const data = { lotUuid, operator: { uuid: operator.uuid, name: displayName(operator) }, bidder: { uuid: row.user.uuid, paddle, name: displayName(row.user) } };
+    if (taken) {
+        return { message: `Paddle #${paddle} is already with ${displayName(operator) ?? "the operator"} for Lot #${lot.itemNumber}`, data };
+    }
 
     try {
-        await prisma.lotPhoneAssignment.upsert({
-            where: { itemId_operatorId: { itemId: lot.id, operatorId: operator.id } },
-            create: { itemId: lot.id, operatorId: operator.id, bidderId: row.user.id, assignedById: assignedById ? BigInt(assignedById) : null },
-            update: { bidderId: row.user.id, assignedById: assignedById ? BigInt(assignedById) : null },
+        await prisma.lotPhoneAssignment.create({
+            data: { itemId: lot.id, operatorId: operator.id, bidderId: row.user.id, assignedById: assignedById ? BigInt(assignedById) : null },
         });
     } catch (error) {
         // someone else assigned the bidder between the check and the write
@@ -1944,47 +1951,60 @@ export const assignPhoneBidderService = async ({ lotUuid, operatorUuid, bidderUu
         throw error;
     }
 
-    return {
-        message: `Paddle #${paddle} assigned to ${displayName(operator) ?? "the operator"} for Lot #${lot.itemNumber}`,
-        data: { lotUuid, operator: { uuid: operator.uuid, name: displayName(operator) }, bidder: { uuid: row.user.uuid, paddle, name: displayName(row.user) } },
-    };
+    return { message: `Paddle #${paddle} assigned to ${displayName(operator) ?? "the operator"} for Lot #${lot.itemNumber}`, data };
 };
 
-/** Take the phone bidder off an operator's line for a lot */
-export const releasePhoneBidderService = async ({ lotUuid, operatorUuid }) => {
+/** Take a phone bidder (or, without `bidderUuid`, all of them) off an operator's line for a lot */
+export const releasePhoneBidderService = async ({ lotUuid, operatorUuid, bidderUuid }) => {
     const lot = await phoneLineLot(lotUuid);
     // any account, so a pair whose user is no longer in Operations can still be cleared
     const operator = await prisma.user.findUnique({ where: { uuid: operatorUuid }, select: { id: true, ...PERSON_NAME_SELECT } });
     if (!operator) throw httpError("User not found", 404);
-    const { count } = await prisma.lotPhoneAssignment.deleteMany({ where: { itemId: lot.id, operatorId: operator.id } });
+    const { count } = await prisma.lotPhoneAssignment.deleteMany({
+        where: { itemId: lot.id, operatorId: operator.id, ...(bidderUuid ? { bidder: { uuid: bidderUuid } } : {}) },
+    });
+    const who = displayName(operator) ?? "the operator";
     return {
         message: count
-            ? `Removed ${displayName(operator) ?? "the operator"}'s phone bidder for Lot #${lot.itemNumber}`
-            : `${displayName(operator) ?? "The operator"} had no phone bidder for Lot #${lot.itemNumber}`,
+            ? `Removed ${count === 1 ? `${who}'s phone bidder` : `${count} of ${who}'s phone bidders`} for Lot #${lot.itemNumber}`
+            : `${who} had no ${bidderUuid ? "such " : ""}phone bidder for Lot #${lot.itemNumber}`,
         data: { lotUuid },
     };
 };
 
-/** A bid for the phone bidder on the caller's line for the live lot */
-export const placePhoneBidService = async ({ lotUuid, operatorId, amount, ip, userAgent }) => {
+/** A bid for a phone bidder on the caller's line for the live lot (`bidderUuid` picks one when the operator has several) */
+export const placePhoneBidService = async ({ lotUuid, operatorId, bidderUuid, amount, ip, userAgent }) => {
     // the engine refuses a lot that isn't live
     const lot = await ensureLotState(lotUuid);
 
-    const line =await prisma.lotPhoneAssignment.findUnique({
-        where: { itemId_operatorId: { itemId: BigInt(lot.lotId), operatorId: BigInt(operatorId) } },
+    const lines = await prisma.lotPhoneAssignment.findMany({
+        where: {
+            itemId: BigInt(lot.lotId),
+            operatorId: BigInt(operatorId),
+            // only Operations accounts hold phone lines (older pairs may name someone else)
+            operator: { role: { name: { in: PHONE_OPERATOR_ROLES } } },
+        },
         select: {
-            operator: { select: { role: { select: { name: true } } } },
             bidder: {
                 select: {
                     id: true,
+                    uuid: true,
                     phoneBidderAt: true,
                     auctionParticipations: { where: { auctionId: BigInt(lot.auctionId) }, select: { paddleNumber: true } },
                 },
             },
         },
     });
-    // only Operations accounts hold phone lines (older pairs may name someone else)
-    if (!line || !PHONE_OPERATOR_ROLES.includes(line.operator.role?.name)) throw httpError(`No phone bidder is assigned to you for Lot #${lot.itemNumber} — a super admin assigns them on Phone Assignments`, 409);
+    if (lines.length === 0) throw httpError(`No phone bidder is assigned to you for Lot #${lot.itemNumber} — a super admin assigns them on Phone Assignments`, 409);
+    const line = bidderUuid ? lines.find((l) => l.bidder.uuid === bidderUuid) : lines.length === 1 ? lines[0] : null;
+    if (!line) {
+        throw httpError(
+            bidderUuid
+                ? `That bidder isn't on your line for Lot #${lot.itemNumber}`
+                : `You have ${lines.length} phone bidders on Lot #${lot.itemNumber} — pick which one you're bidding for`,
+            409
+        );
+    }
 
     const userId = line.bidder.id.toString();
     const paddle = `#${paddleIn(line.bidder) ?? "?"}`;

@@ -700,8 +700,8 @@ model LotBidder {
 }
 
 /// Phone Assignments (super admin): on each lot an operations account is on the line with
-/// one phone bidder, and bids only for them from the Phone Console. Another lot can have a
-/// different bidder, or the same one. A phone bidder is on one line per lot.
+/// one or more phone bidders, and bids only for them from the Phone Console. Another lot can
+/// have different bidders, or the same ones. A phone bidder is on one line per lot.
 model LotPhoneAssignment {
   id           BigInt      @id @default(autoincrement())
   itemId       BigInt
@@ -716,8 +716,8 @@ model LotPhoneAssignment {
   bidder       User        @relation("LotPhoneAssignmentBidder", fields: [bidderId], references: [id], onDelete: Cascade)
   assignedBy   User?       @relation("LotPhoneAssignmentAssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
 
-  @@unique([itemId, operatorId])
   @@unique([itemId, bidderId])
+  @@index([itemId, operatorId])
   @@index([operatorId])
   @@index([bidderId])
   @@map("lot_phone_assignments")

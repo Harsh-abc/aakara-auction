@@ -158,20 +158,35 @@ export async function assignPhoneBidder(
     return { message: response.data.message, data: response.data.data }
 }
 
-// phone assignments: remove an operations user's phone bidder for a lot
-export async function removePhoneAssignment(lotUuid: string, operatorUuid: string, token: string | null): Promise<{ message: string }> {
+// phone assignments: remove one of an operations user's phone bidders for a lot (no bidderUuid: all of theirs)
+export async function removePhoneAssignment(
+    lotUuid: string,
+    operatorUuid: string,
+    token: string | null,
+    bidderUuid?: string | null
+): Promise<{ message: string }> {
     const response = await apiConnector({
         method: "DELETE",
-        url: `${LOT_PHONE_ASSIGNMENTS_API(lotUuid)}/${operatorUuid}`,
+        url: `${LOT_PHONE_ASSIGNMENTS_API(lotUuid)}/${operatorUuid}${bidderUuid ? `?bidderUuid=${encodeURIComponent(bidderUuid)}` : ""}`,
         header: authHeader(token),
     })
     return { message: response.data.message }
 }
 
-// phone console: a bid for the phone bidder on your line
-export async function placePhoneBid(lotUuid: string, amount: number, token: string | null): Promise<{ message: string; data: BidResult }> {
+// phone console: a bid for one of the phone bidders on your line
+export async function placePhoneBid(
+    lotUuid: string,
+    amount: number,
+    token: string | null,
+    bidderUuid?: string | null
+): Promise<{ message: string; data: BidResult }> {
     const response = await timedBid(() =>
-        apiConnector({ method: "POST", url: PHONE_BID_API(lotUuid), body: { amount }, header: authHeader(token) })
+        apiConnector({
+            method: "POST",
+            url: PHONE_BID_API(lotUuid),
+            body: bidderUuid ? { amount, bidderUuid } : { amount },
+            header: authHeader(token),
+        })
     )
     return { message: response.data.message, data: response.data.data }
 }

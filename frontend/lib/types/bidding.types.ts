@@ -280,8 +280,8 @@ export interface PhoneConsoleLotRow {
     status: LotStatus
     /** a phone bidder can be put on a line for it (not yet offered, live, or a re-offer) */
     canAssign: boolean
-    /** the phone bidder on your line for this lot */
-    myBidder: BidderRef | null
+    /** the phone bidders on your line for this lot (an operations user can have several) */
+    myBidders: BidderRef[]
 }
 
 // GET /api/bidding/auctions/:auctionUuid/phone-console
@@ -311,7 +311,8 @@ export interface PhoneConsoleLot {
     bids: StaffBid[]
     proxyBook: { count: number; topMax: string | null }
     phoneBidders: PhoneBidderOption[]
-    myBidder: BidderRef | null
+    /** the phone bidders on your line for this lot */
+    myBidders: BidderRef[]
 }
 
 // GET /api/bidding/phone-assignments — super admin maps operations users to phone bidders, lot by lot

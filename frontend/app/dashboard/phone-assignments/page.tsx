@@ -10,9 +10,9 @@ export default function PhoneAssignmentsPage() {
             <div>
                 <DashboardFormText text="Phone Assignments" className="text-[24px]" />
                 <p className="text-[13px] text-[#62666F]">
-                    Pick which Operations user calls which phone bidder, lot by lot. Each Operations user sees their phone bidder for the
-                    lot on the Phone Console and bids for them. One phone bidder per Operations user per lot — the next lot can be the
-                    same bidder or a different one.
+                    Pick which Operations user calls which phone bidders, lot by lot. Each Operations user sees their phone bidders for
+                    the lot on the Phone Console and picks who they&apos;re bidding for. An Operations user can have several phone bidders
+                    on a lot; each phone bidder is with one Operations user per lot.
                 </p>
             </div>
             <PhoneAssignments />

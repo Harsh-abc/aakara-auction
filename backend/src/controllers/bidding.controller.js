@@ -29,6 +29,7 @@ import {
     placeBidSchema,
     placeFloorBidSchema,
     placePhoneBidSchema,
+    releasePhoneBidderQuerySchema,
     setProxyBidSchema,
 } from "../validations/bidding.validation.js";
 import { getClientIp } from "../utils/clientIp.js";
@@ -195,7 +196,7 @@ export const placeFloorBid = async (req, res) => {
 // PHONE BIDDING CONSOLE (operations / super admin)
 // GET    /api/bidding/auctions/:auctionUuid/phone-console   the sale's lots + who's on my line for each
 // GET    /api/bidding/lots/:lotUuid/phone-console           one lot: position, bids, my assigned phone bidder
-// POST  /api/bidding/lots/:lotUuid/phone-bids              { amount } — bid for the bidder on my line
+// POST  /api/bidding/lots/:lotUuid/phone-bids              { amount, bidderUuid } — bid for a bidder on my line
 // -----------------------------------------------------------------
 
 export const getPhoneConsole = async (req, res) => {
@@ -222,7 +223,7 @@ export const getPhoneConsoleLot = async (req, res) => {
 // PHONE ASSIGNMENTS (super admin)
 // GET    /api/bidding/phone-assignments?auctionUuid=                  lots, phone bidders, operators, mapping
 // PUT    /api/bidding/lots/:lotUuid/phone-assignments                 { operatorUuid, bidderUuid }
-// DELETE /api/bidding/lots/:lotUuid/phone-assignments/:operatorUuid
+// DELETE /api/bidding/lots/:lotUuid/phone-assignments/:operatorUuid?bidderUuid=   (no bidderUuid: all of theirs on the lot)
 // -----------------------------------------------------------------
 
 export const getPhoneAssignments = async (req, res) => {
@@ -250,7 +251,8 @@ export const releasePhoneBidder = async (req, res) => {
     try {
         const { lotUuid } = lotUuidParamSchema.parse(req.params);
         const { operatorUuid } = operatorUuidParamSchema.parse(req.params);
-        const { message, data } = await releasePhoneBidderService({ lotUuid, operatorUuid });
+        const { bidderUuid } = releasePhoneBidderQuerySchema.parse(req.query ?? {});
+        const { message, data } = await releasePhoneBidderService({ lotUuid, operatorUuid, bidderUuid });
         return res.status(200).json({ success: true, message, data });
     } catch (error) {
         return handleError(res, error, "Remove phone assignment", "Failed to remove the phone assignment");
@@ -260,8 +262,8 @@ export const releasePhoneBidder = async (req, res) => {
 export const placePhoneBid = async (req, res) => {
     try {
         const { lotUuid } = lotUuidParamSchema.parse(req.params);
-        const { amount } = placePhoneBidSchema.parse(req.body ?? {});
-        const { message, data } = await placePhoneBidService({ lotUuid, operatorId: req.user?.userId, amount, ...clientInfo(req) });
+        const { amount, bidderUuid } = placePhoneBidSchema.parse(req.body ?? {});
+        const { message, data } = await placePhoneBidService({ lotUuid, operatorId: req.user?.userId, bidderUuid, amount, ...clientInfo(req) });
         return res.status(201).json({ success: true, message, data });
     } catch (error) {
         return handleError(res, error, "Place phone bid", "Failed to place the phone bid");

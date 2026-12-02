@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { AlertTriangle, ChevronRight, Hand, ImageOff, Loader2, PauseCircle, Phone, PhoneOff, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Hand, ImageOff, Loader2, PauseCircle, Phone, PhoneOff, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -34,8 +34,8 @@ const STATUS_LABELS: Record<string, string> = {
     WITHDRAWN: "Withdrawn",
 };
 
-// The operations view of a sale: pick a lot, put one phone bidder on your line for it,
-// and bid for them while it's live (with a confirmation). No hammer and no callouts —
+// The operations view of a sale: pick a lot, see the phone bidders on your line for it (one or several),
+// pick who you're bidding for, and bid while it's live (with a confirmation). No hammer and no callouts —
 // the auctioneer runs the floor from the Bidding Console.
 export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
     const token = useAppSelector((state) => state.auth.accessToken);
@@ -50,6 +50,8 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
     // the lot picked by hand; null = follow whichever lot is live
     const [pickedLot, setPickedLot] = useState<string | null>(null);
     const [picked, setPicked] = useState<string | null>(null);
+    // which of my phone bidders I'm bidding for, when I have several on the lot (null = the first)
+    const [pickedBidder, setPickedBidder] = useState<string | null>(null);
     const [confirm, setConfirm] = useState<{ amount: string } | null>(null);
     const [busy, setBusy] = useState<"bid" | null>(null);
 
@@ -122,13 +124,16 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
         { staff: true }
     );
 
+    const myBidders = lotData?.myBidders ?? [];
+    const myBidder = myBidders.find((bidder) => bidder.uuid === pickedBidder) ?? myBidders[0] ?? null;
+
     // ---------------- actions ----------------
 
     const submitBid = async (amount: string) => {
         if (!lotData) return;
         setBusy("bid");
         try {
-            const res = await placePhoneBid(lotData.lot.uuid, Number(amount), token);
+            const res = await placePhoneBid(lotData.lot.uuid, Number(amount), token, myBidder?.uuid);
             toast.success(res.message);
             setConfirm(null);
             if (!connected) refetch(); // the socket normally brings the bid in
@@ -157,7 +162,6 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
     const lot = shownLot?.lot ?? null;
     const position = shownLot?.position ?? null;
     const code = lot?.currency.code ?? auction.currency.code;
-    const myBidder = shownLot?.myBidder ?? null;
 
     const options = position?.bidOptions ?? [];
     const selectedAmount = picked && options.includes(picked) ? picked : options[0] ?? null;
@@ -191,6 +195,7 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                 onPick={(uuid) => {
                     setPickedLot(uuid === sale.liveLotUuid ? null : uuid);
                     setPicked(null);
+                    setPickedBidder(null);
                 }}
             />
 
@@ -203,7 +208,14 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                         <>
                             <LotStrip lot={lot} />
 
-                            <PhoneLine data={shownLot} code={code} leaderUuid={position?.leader?.uuid ?? null} />
+                            <PhoneLine
+                                data={shownLot}
+                                code={code}
+                                leaderUuid={position?.leader?.uuid ?? null}
+                                selectedUuid={myBidder?.uuid ?? null}
+                                onPick={setPickedBidder}
+                                disabled={busy !== null}
+                            />
 
                             {position ? (
                                 <>
@@ -257,7 +269,7 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                                     </div>
                                 </>
                             ) : (
-                                <NotLive status={lot.status} canAssign={shownLot.canAssign} hasBidder={Boolean(myBidder)} />
+                                <NotLive status={lot.status} canAssign={shownLot.canAssign} hasBidder={myBidders.length > 0} />
                             )}
                         </>
                     )}
@@ -500,7 +512,7 @@ const LotPicker = ({
                     <SelectValue>
                         {selected
                             ? `Lot #${selected.itemNumber} · ${selected.artistName || selected.title} (${STATUS_LABELS[selected.status] ?? selected.status})${
-                                  selected.myBidder ? ` · ☎ #${selected.myBidder.paddle}` : ""
+                                  selected.myBidders.length ? ` · ☎ ${selected.myBidders.map((b) => `#${b.paddle}`).join(", ")}` : ""
                               }`
                             : "Pick a lot"}
                     </SelectValue>
@@ -518,9 +530,10 @@ const LotPicker = ({
                             >
                                 {STATUS_LABELS[lot.status] ?? lot.status}
                             </span>
-                            {lot.myBidder && (
+                            {lot.myBidders.length > 0 && (
                                 <span className="flex items-center gap-0.5 text-[11px] font-semibold text-purple-700">
-                                    <Phone className="h-3 w-3" />#{lot.myBidder.paddle}
+                                    <Phone className="h-3 w-3" />
+                                    {lot.myBidders.map((b) => `#${b.paddle}`).join(", ")}
                                 </span>
                             )}
                         </SelectItem>
@@ -541,13 +554,27 @@ const LotPicker = ({
     );
 };
 
-// the phone bidder a super admin assigned to me for this lot (set on Phone Assignments)
-const PhoneLine = ({ data, code, leaderUuid }: { data: PhoneConsoleLot; code: string; leaderUuid: string | null }) => {
+// the phone bidders a super admin assigned to me for this lot (set on Phone Assignments) — with several, I pick who I'm bidding for
+const PhoneLine = ({
+    data,
+    code,
+    leaderUuid,
+    selectedUuid,
+    onPick,
+    disabled,
+}: {
+    data: PhoneConsoleLot;
+    code: string;
+    leaderUuid: string | null;
+    selectedUuid: string | null;
+    onPick: (bidderUuid: string) => void;
+    disabled: boolean;
+}) => {
     const showNames = useShowBidderNames();
-    const mine = data.myBidder;
-    const mineRow = data.phoneBidders.find((bidder) => bidder.line?.mine) ?? null;
+    const mine = data.myBidders;
+    const proxyOf = (uuid: string | null) => data.phoneBidders.find((bidder) => bidder.uuid === uuid)?.proxyMax ?? null;
 
-    if (!mine) {
+    if (mine.length === 0) {
         return (
             <section className="flex shrink-0 items-center gap-3 rounded-[8px] border border-dashed border-purple-300 bg-purple-50/50 px-4 py-2.5">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-500">
@@ -564,27 +591,75 @@ const PhoneLine = ({ data, code, leaderUuid }: { data: PhoneConsoleLot; code: st
         );
     }
 
-    const leading = Boolean(leaderUuid && mine.uuid === leaderUuid);
-    return (
-        <section className="flex shrink-0 items-center justify-between gap-3 rounded-[8px] border border-purple-400 bg-purple-50 px-4 py-2">
-            <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-600 text-white">
-                    <Phone className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                    <p className="text-[10px] font-medium tracking-wide text-purple-700 uppercase">Assigned to you · Lot #{data.lot.itemNumber}</p>
-                    <p className="truncate text-[15px] font-semibold text-[#414141]">
-                        Paddle #{mine.paddle}{" "}
-                        <span className="font-normal text-slate-600">· {(showNames && mine.name) || "Phone bidder"}</span>
-                    </p>
-                    {mineRow?.proxyMax && <p className="text-[11px] text-[#7b365d]">Also has a proxy up to {money(mineRow.proxyMax, code)}</p>}
+    if (mine.length === 1) {
+        const [only] = mine;
+        const leading = Boolean(leaderUuid && only.uuid === leaderUuid);
+        const proxyMax = proxyOf(only.uuid);
+        return (
+            <section className="flex shrink-0 items-center justify-between gap-3 rounded-[8px] border border-purple-400 bg-purple-50 px-4 py-2">
+                <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-600 text-white">
+                        <Phone className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                        <p className="text-[10px] font-medium tracking-wide text-purple-700 uppercase">Assigned to you · Lot #{data.lot.itemNumber}</p>
+                        <p className="truncate text-[15px] font-semibold text-[#414141]">
+                            Paddle #{only.paddle}{" "}
+                            <span className="font-normal text-slate-600">· {(showNames && only.name) || "Phone bidder"}</span>
+                        </p>
+                        {proxyMax && <p className="text-[11px] text-[#7b365d]">Also has a proxy up to {money(proxyMax, code)}</p>}
+                    </div>
                 </div>
+                {leading && (
+                    <span className="shrink-0 rounded-[3px] bg-emerald-100 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-emerald-700 uppercase">
+                        Leading
+                    </span>
+                )}
+            </section>
+        );
+    }
+
+    return (
+        <section className="shrink-0 rounded-[8px] border border-purple-400 bg-purple-50 px-3 py-2">
+            <p className="flex items-center gap-1.5 text-[10px] font-medium tracking-wide text-purple-700 uppercase">
+                <Phone className="h-3 w-3" />
+                {mine.length} phone bidders assigned to you · Lot #{data.lot.itemNumber} — pick who you&apos;re bidding for
+            </p>
+            <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {mine.map((bidder) => {
+                    const selected = bidder.uuid === selectedUuid;
+                    const leading = Boolean(leaderUuid && bidder.uuid === leaderUuid);
+                    const proxyMax = proxyOf(bidder.uuid);
+                    return (
+                        <button
+                            key={bidder.uuid ?? bidder.paddle}
+                            type="button"
+                            disabled={disabled}
+                            aria-pressed={selected}
+                            onClick={() => bidder.uuid && onPick(bidder.uuid)}
+                            className={cn(
+                                "flex min-w-0 cursor-pointer flex-col rounded-[6px] border px-2.5 py-1.5 text-left transition-colors",
+                                selected
+                                    ? "border-purple-600 bg-white ring-2 ring-purple-500/30"
+                                    : "border-purple-200 bg-white/60 hover:border-purple-400"
+                            )}
+                        >
+                            <span className="flex items-center justify-between gap-1">
+                                <span className="text-[14px] font-semibold text-[#414141]">#{bidder.paddle}</span>
+                                {leading ? (
+                                    <span className="rounded-[3px] bg-emerald-100 px-1 py-0.5 text-[9px] font-semibold tracking-wide text-emerald-700 uppercase">
+                                        Leading
+                                    </span>
+                                ) : (
+                                    selected && <Check className="h-3.5 w-3.5 text-purple-600" />
+                                )}
+                            </span>
+                            <span className="truncate text-[11px] text-slate-600">{(showNames && bidder.name) || "Phone bidder"}</span>
+                            {proxyMax && <span className="truncate text-[10px] text-[#7b365d]">Proxy up to {money(proxyMax, code)}</span>}
+                        </button>
+                    );
+                })}
             </div>
-            {leading && (
-                <span className="shrink-0 rounded-[3px] bg-emerald-100 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-emerald-700 uppercase">
-                    Leading
-                </span>
-            )}
         </section>
     );
 };

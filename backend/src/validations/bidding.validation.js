@@ -76,6 +76,13 @@ export const phoneAssignmentsQuerySchema = z.object({
 // phone console: a bid for the phone bidder on the caller's line
 export const placePhoneBidSchema = z.object({
     amount: money("Bid"),
+    // which phone bidder on the caller's line (needed when they have several on the lot)
+    bidderUuid: optionalUuid("phone bidder"),
+});
+
+// remove one phone bidder from an operator's line (without it: all of theirs on the lot)
+export const releasePhoneBidderQuerySchema = z.object({
+    bidderUuid: optionalUuid("phone bidder"),
 });
 
 // console: a line the auctioneer sends to everyone watching ("Fair warning", or their own words)

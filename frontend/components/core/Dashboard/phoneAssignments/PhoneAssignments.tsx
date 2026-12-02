@@ -165,11 +165,11 @@ export function PhoneAssignments() {
                 <Button
                     type="button"
                     className="ml-auto h-9 gap-1.5 bg-[#7C3AED] px-3 text-[12px] text-white hover:bg-[#7C3AED]/90"
-                    disabled={activeOperators.length === 0 || withPhone === 0}
+                    disabled={activeOperators.length === 0 || (withPhone === 0 && assignedCount === 0)}
                     onClick={() => setBulkOpen(true)}
                 >
                     <Layers className="h-3.5 w-3.5" />
-                    Bulk assign
+                    Bulk assign / remove
                 </Button>
             </div>
 
@@ -230,13 +230,14 @@ function LotRow({
 }) {
     const [operatorUuid, setOperatorUuid] = useState<string | null>(null)
     const [bidderUuid, setBidderUuid] = useState<string | null>(null)
-    const [busy, setBusy] = useState<string | null>(null) // "assign" or the operator uuid being removed
+    const [busy, setBusy] = useState<string | null>(null) // "assign" or "<operator uuid>:<bidder uuid>" being removed
 
+    // a phone bidder is on one line per lot; an operations user can have several bidders on it
     const lineOfBidder = new Map(lot.assignments.map((a) => [a.bidder.uuid, a]))
-    const lineOfOperator = new Map(lot.assignments.map((a) => [a.operator.uuid, a]))
+    const paddlesOf = (opUuid: string) =>
+        lot.assignments.filter((a) => a.operator.uuid === opUuid).map((a) => `#${a.bidder.paddle}`)
     const operator = operators.find((op) => op.uuid === operatorUuid) ?? null
     const bidder = lot.phoneBidders.find((b) => b.uuid === bidderUuid) ?? null
-    const replacing = operatorUuid ? lineOfOperator.get(operatorUuid) : undefined
 
     const assign = async () => {
         if (!operatorUuid || !bidderUuid) return
@@ -254,10 +255,10 @@ function LotRow({
         }
     }
 
-    const remove = async (opUuid: string) => {
-        setBusy(opUuid)
+    const remove = async (opUuid: string, removeBidderUuid: string | null) => {
+        setBusy(`${opUuid}:${removeBidderUuid}`)
         try {
-            const res = await removePhoneAssignment(lot.uuid, opUuid, token)
+            const res = await removePhoneAssignment(lot.uuid, opUuid, token, removeBidderUuid)
             toast.success(res.message)
             onChanged()
         } catch (err) {
@@ -318,7 +319,7 @@ function LotRow({
                     <ul className="flex flex-col gap-1.5">
                         {lot.assignments.map((a) => (
                             <li
-                                key={a.operator.uuid}
+                                key={`${a.operator.uuid}:${a.bidder.uuid}`}
                                 className={`rounded-md border px-2 py-1 ${
                                     a.problem ? "border-amber-300 bg-amber-50" : "border-purple-200 bg-purple-50/60"
                                 }`}
@@ -337,10 +338,10 @@ function LotRow({
                                         type="button"
                                         aria-label={`Remove ${a.operator.name ?? "operator"}'s assignment`}
                                         disabled={busy !== null}
-                                        onClick={() => remove(a.operator.uuid)}
+                                        onClick={() => remove(a.operator.uuid, a.bidder.uuid)}
                                         className="ml-auto cursor-pointer rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-default"
                                     >
-                                        {busy === a.operator.uuid ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+                                        {busy === `${a.operator.uuid}:${a.bidder.uuid}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
                                     </button>
                                 )}
                               </div>
@@ -368,8 +369,8 @@ function LotRow({
                                     {operators.map((op) => (
                                         <SelectItem key={op.uuid} value={op.uuid} className="text-[12px]">
                                             {op.name ?? op.email}
-                                            {lineOfOperator.has(op.uuid) && (
-                                                <span className="text-[10px] text-purple-600">· has #{lineOfOperator.get(op.uuid)!.bidder.paddle}</span>
+                                            {paddlesOf(op.uuid).length > 0 && (
+                                                <span className="text-[10px] text-purple-600">· has {paddlesOf(op.uuid).join(", ")}</span>
                                             )}
                                         </SelectItem>
                                     ))}
@@ -382,12 +383,11 @@ function LotRow({
                                 <SelectContent>
                                     {lot.phoneBidders.map((b) => {
                                         const taken = lineOfBidder.get(b.uuid)
-                                        const elsewhere = Boolean(taken && taken.operator.uuid !== operatorUuid)
                                         return (
-                                            <SelectItem key={b.uuid} value={b.uuid} disabled={elsewhere} className="text-[12px]">
+                                            <SelectItem key={b.uuid} value={b.uuid} disabled={Boolean(taken)} className="text-[12px]">
                                                 <span className="font-semibold text-purple-700">#{b.paddle}</span>
                                                 <span>{b.name}</span>
-                                                {elsewhere && <span className="text-[10px] text-slate-500">· with {taken!.operator.name}</span>}
+                                                {taken && <span className="text-[10px] text-slate-500">· with {taken.operator.name}</span>}
                                             </SelectItem>
                                         )
                                     })}
@@ -396,15 +396,15 @@ function LotRow({
                             <Button
                                 type="button"
                                 className="h-8 bg-[#7C3AED] px-3 text-[12px] text-white hover:bg-[#7C3AED]/90"
-                                disabled={!operatorUuid || !bidderUuid || busy !== null || replacing?.bidder.uuid === bidderUuid}
+                                disabled={!operatorUuid || !bidderUuid || busy !== null || lineOfBidder.has(bidderUuid)}
                                 onClick={assign}
                             >
                                 {busy === "assign" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Assign"}
                             </Button>
                         </div>
-                        {replacing && replacing.bidder.uuid !== bidderUuid && (
-                            <p className="text-[10px] text-amber-700">
-                                Replaces #{replacing.bidder.paddle} — an operations user has one phone bidder per lot
+                        {operatorUuid && paddlesOf(operatorUuid).length > 0 && (
+                            <p className="text-[10px] text-purple-700">
+                                Adds to {operator?.name ?? "their"} {paddlesOf(operatorUuid).join(", ")} on this lot
                             </p>
                         )}
                     </div>
