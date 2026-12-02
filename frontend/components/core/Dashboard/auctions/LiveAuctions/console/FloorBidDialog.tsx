@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Bot, Check, Hand, Loader2, Phone, Search } from "lucide-react";
+import { Bot, Check, Hand, Loader2, Phone, Search, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -103,12 +103,10 @@ export default function FloorBidDialog({
     const inTab = (bidder: (typeof floorBidders)[number]) =>
         filter === "all" || (filter === "proxy" ? bidder.proxyMax !== null : bidder.phoneInterest);
     // narrowed by what's typed (paddle prefix or name), with an exact paddle match first
-    // a proxy whose max is below the amount being bid (or the minimum, whichever is higher) is outbid —
-    // it drops to the end of the list, and re-sorts live as the amount is typed
-    const typed = Number(amount);
-    const bar = Math.max(Number(nextBid) || 0, Number.isFinite(typed) ? typed : 0);
+    // a proxy is outbid only once the bidding has gone past its max — a proxy whose max equals the current bid
+    // still stands. Outbid proxies drop to the end of the list.
     const isOutbid = (bidder: (typeof floorBidders)[number]) =>
-        bidder.proxyMax !== null && Number(bidder.proxyMax) < bar;
+        bidder.proxyMax !== null && currentBid !== null && Number(bidder.proxyMax) < Number(currentBid);
     // paddles that bid on this lot, most recent first — they're the ones the auctioneer is most likely to bid for again
     const recentRank = new Map<string, number>();
     for (const bid of recentBids) {
@@ -116,6 +114,8 @@ export default function FloorBidDialog({
         if (paddleNo && !recentRank.has(paddleNo)) recentRank.set(paddleNo, recentRank.size);
     }
     const rankOf = (bidder: (typeof floorBidders)[number]) => recentRank.get(bidder.paddle) ?? Infinity;
+    // valid proxies on top, then bidders without a proxy, then outbid proxies at the bottom
+    const tierOf = (bidder: (typeof floorBidders)[number]) => (bidder.proxyMax === null ? 1 : isOutbid(bidder) ? 2 : 0);
     const shown = floorBidders
         .filter(
             (bidder) =>
@@ -125,9 +125,11 @@ export default function FloorBidDialog({
         .sort(
             (a, b) =>
                 Number(b.paddle === exact?.paddle) - Number(a.paddle === exact?.paddle) ||
-                // Infinity - Infinity is NaN, which `||` skips to the next rule
-                rankOf(a) - rankOf(b) ||
-                Number(isOutbid(a)) - Number(isOutbid(b))
+                tierOf(a) - tierOf(b) ||
+                // proxies: highest maximum first
+                Number(b.proxyMax ?? 0) - Number(a.proxyMax ?? 0) ||
+                // the rest: paddles that bid most recently first (Infinity - Infinity is NaN, which `||` skips)
+                rankOf(a) - rankOf(b)
         );
 
     const submit = (event: FormEvent) => {
@@ -221,8 +223,19 @@ export default function FloorBidDialog({
                                 placeholder="Paddle number or name"
                                 value={paddle}
                                 onChange={(e) => setPaddle(e.target.value)}
-                                className="h-10 pl-9 text-[14px] font-semibold"
+                                className="h-10 pr-9 pl-9 text-[14px] font-semibold"
                             />
+                            {paddle && (
+                                <button
+                                    type="button"
+                                    onClick={() => setPaddle("")}
+                                    title="Clear — show all bidders"
+                                    aria-label="Clear the bidder"
+                                    className="absolute top-1/2 right-2 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
+                            )}
                         </div>
 
                         {shown.length > 0 ? (
@@ -237,7 +250,10 @@ export default function FloorBidDialog({
                                         <button
                                             key={bidder.uuid ?? bidder.paddle}
                                             type="button"
-                                            onClick={() => setPaddle(bidder.paddle)}
+                                            // clicking the picked paddle again deselects it and brings back the full list
+                                            onClick={() => setPaddle(selected ? "" : bidder.paddle)}
+                                            aria-pressed={selected}
+                                            title={selected ? "Click to deselect" : undefined}
                                             className={cn(
                                                 "relative flex min-w-0 cursor-pointer flex-col rounded-[8px] border px-3 py-2 text-left transition-colors",
                                                 // interested phone bidder: solid purple box, whatever their proxy
