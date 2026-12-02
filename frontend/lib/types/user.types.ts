@@ -396,10 +396,37 @@ export interface CreateUserResponse {
 }
 
 export interface BiddingLimitUsage {
-    auction: { uuid: string; title: string; status: string; startTime: string };
+    auction: { uuid: string; title: string; status: string; startTime: string; currency: string };
+    /** the limit that applies in this auction: its own ("AUCTION") or the user's default ("DEFAULT"); null = none */
+    limit: {
+        amount: string;
+        currency: string;
+        source: "AUCTION" | "DEFAULT";
+        setAt: string | null;
+        setBy: string | null;
+    } | null;
     lotsWon: number;
     /** hammer prices won in the auction */
     spent: string;
-    /** what's left of the limit there */
-    remaining: string;
+    /** what's left of the limit there (null = no limit) */
+    remaining: string | null;
+}
+
+export interface SetAuctionBiddingLimitPayload {
+    uuid: string;
+    auctionUuid: string;
+    /** null removes the auction's own limit (the default applies again) */
+    amount: number | null;
+}
+
+export interface SetAuctionBiddingLimitResponse {
+    success: boolean;
+    message: string;
+    data: {
+        uuid: string;
+        auctionUuid: string;
+        proxiesCapped: number;
+        proxiesWithdrawn: number;
+        biddingLimitUsage: BiddingLimitUsage[];
+    };
 }

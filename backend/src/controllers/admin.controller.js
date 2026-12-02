@@ -1,6 +1,6 @@
 
-import { changeRoleSchema, changeUserStatusSchema, setBiddingLimitSchema, setLotsVerifiedSchema, setPhoneBidderSchema } from '../validations/role.validation.js'
-import { changeUserRoleService, changeUserStatusService, createUserByAdminService, resetUserMfaService, sendTeamMemberAddedEmail, setUserBiddingLimitService, setUserPhoneBidderService, TEAM_ROLES } from '../services/admin.services.js'
+import { changeRoleSchema, changeUserStatusSchema, setAuctionBiddingLimitSchema, setBiddingLimitSchema, setLotsVerifiedSchema, setPhoneBidderSchema } from '../validations/role.validation.js'
+import { changeUserRoleService, changeUserStatusService, createUserByAdminService, resetUserMfaService, sendTeamMemberAddedEmail, setUserAuctionBiddingLimitService, setUserBiddingLimitService, setUserPhoneBidderService, TEAM_ROLES } from '../services/admin.services.js'
 import { setUserLotsVerifiedService } from '../services/lotBidder.services.js'
 import { createUserWithRoleSchema } from '../validations/user.validation.js';
 import { ZodError } from "zod";
@@ -103,6 +103,28 @@ export const setUserLotsVerified = async (req, res) => {
 };
 
 
+
+// PATCH /api/admin/:uuid/auction-bidding-limit — { auctionUuid, amount } sets the limit for one auction,
+// { auctionUuid, amount: null } removes it (the default limit applies there again)
+export const setUserAuctionBiddingLimit = async (req, res) => {
+    try {
+        const { auctionUuid, amount } = setAuctionBiddingLimitSchema.parse(req.body);
+        const result = await setUserAuctionBiddingLimitService({ targetUuid: req.params.uuid, auctionUuid, amount, actorId: req.user.userId });
+        return res.status(200).json({
+            success: true,
+            message: amount === null ? 'Auction bidding limit removed' : 'Auction bidding limit set',
+            data: result,
+        });
+    } catch (error) {
+        if (error instanceof ZodError) {
+            return res.status(400).json({ success: false, message: error.issues?.[0]?.message ?? 'Invalid input' });
+        }
+        return res.status(error.statusCode || 500).json({
+            success: false,
+            message: error.statusCode ? error.message : 'Internal server error',
+        });
+    }
+};
 
 // PATCH /api/admin/:uuid/bidding-limit — { amount, currency } sets it, { amount: null } removes it
 export const setUserBiddingLimit = async (req, res) => {

@@ -206,6 +206,7 @@ export const adminEndPoints = {
     SET_USER_LOTS_VERIFIED_API: (uuid: string) => `${BASE_URL}/api/admin/${uuid}/lots-verified`,
     SET_USER_PHONE_BIDDER_API: (uuid: string) => `${BASE_URL}/api/admin/${uuid}/phone-bidder`,
     SET_USER_BIDDING_LIMIT_API: (uuid: string) => `${BASE_URL}/api/admin/${uuid}/bidding-limit`,
+    SET_USER_AUCTION_BIDDING_LIMIT_API: (uuid: string) => `${BASE_URL}/api/admin/${uuid}/auction-bidding-limit`,
     // DELETE: lost / new phone — they set up Google Authenticator again
     RESET_USER_MFA_API: (uuid: string) => `${BASE_URL}/api/admin/${uuid}/mfa`,
     // Settings → Activity Logs (super admin only)

@@ -70,14 +70,16 @@ model User {
   lotsVerifiedById          BigInt?
   lotsVerifiedBy            User?                  @relation("UserLotsVerifiedBy", fields: [lotsVerifiedById], references: [id], onDelete: SetNull)
   usersLotsVerified         User[]                 @relation("UserLotsVerifiedBy")
-  // optional bidding limit (user page, super admin): no single bid, floor bid or proxy maximum may go
-  // above biddingLimit, in biddingLimitCurrency (services/bidding.services.js). Null = no limit
+  // optional default bidding limit (user page, super admin): a budget per auction for the sales that have
+  // no limit of their own (AuctionBiddingLimit) — services/bidding.services.js. Null = no default limit
   biddingLimit              Decimal?               @db.Decimal(12, 2)
   biddingLimitCurrency      String?                @db.VarChar(3)
   biddingLimitSetAt         DateTime?
   biddingLimitSetById       BigInt?
   biddingLimitSetBy         User?                  @relation("UserBiddingLimitSetBy", fields: [biddingLimitSetById], references: [id], onDelete: SetNull)
   usersBiddingLimitSet      User[]                 @relation("UserBiddingLimitSetBy")
+  auctionBiddingLimits      AuctionBiddingLimit[]  @relation("AuctionBiddingLimitUser")
+  auctionBiddingLimitsSet   AuctionBiddingLimit[]  @relation("AuctionBiddingLimitSetBy")
   // "Phone bidder" on the user page (super admin): bids for this bidder are taken over the phone.
   // Their paddle numbers show in purple on the Bidders page. Null = not a phone bidder
   phoneBidderAt             DateTime?
@@ -365,6 +367,7 @@ model Auction {
   rules                AuctionRule[]
   statusHistory        AuctionStatusHistory[]
   winners              AuctionWinner[]
+  biddingLimits        AuctionBiddingLimit[]
   category             Category               @relation(fields: [categoryId], references: [id])
   subCategory          SubCategory?           @relation(fields: [subCategoryId], references: [id])
   creator              User                   @relation(fields: [createdBy], references: [id])
@@ -721,6 +724,28 @@ model LotPhoneAssignment {
   @@index([operatorId])
   @@index([bidderId])
   @@map("lot_phone_assignments")
+}
+
+/// A bidder's bidding limit for one auction (user page, super admin): a budget for that sale — the hammer
+/// prices of lots they win there are taken off it, and no bid, floor bid or proxy maximum may go above
+/// what's left. Overrides the user's default limit (users.biddingLimit) for this auction.
+model AuctionBiddingLimit {
+  id        BigInt   @id @default(autoincrement())
+  auctionId BigInt
+  userId    BigInt
+  amount    Decimal  @db.Decimal(12, 2)
+  // the auction's currency when it was set
+  currency  String   @db.VarChar(3)
+  setById   BigInt?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  auction   Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  user      User     @relation("AuctionBiddingLimitUser", fields: [userId], references: [id], onDelete: Cascade)
+  setBy     User?    @relation("AuctionBiddingLimitSetBy", fields: [setById], references: [id], onDelete: SetNull)
+
+  @@unique([auctionId, userId])
+  @@index([userId])
+  @@map("auction_bidding_limits")
 }
 
 model AuctionStatusHistory {

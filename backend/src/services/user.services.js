@@ -297,7 +297,7 @@ export const getUserByIdService = async ({ uuid }) => {
     const { id, ...rest } = user;
     return serializeBigInt({
         ...rest,
-        biddingLimitUsage: await biddingLimitUsage(id, user.biddingLimit),
+        biddingLimitUsage: await biddingLimitUsage(id),
         failedLoginAttempts: Number(user.failedLoginAttempts),
         // staff review the newest document of each type; older rejected ones are history
         kyc: user.kyc && { ...user.kyc, documents: currentDocuments(user.kyc.documents) },

@@ -51,6 +51,8 @@ export const bidKeys = {
     rate: (userId) => `bid:rate:${userId}`,
     // the user's bidding limit ({ amount, currency } JSON, or "" for none) — see bidding.services.js
     limit: (userId) => `bid:limit:${userId}`,
+    // a user's own limit for one auction (auction_bidding_limits)
+    auctionLimit: (userId, auctionId) => `bid:limit:${userId}:auction:${auctionId}`,
 };
 
 // ---------------------------------------------------------------------

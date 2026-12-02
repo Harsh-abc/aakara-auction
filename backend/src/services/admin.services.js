@@ -1,7 +1,7 @@
 import prisma from '../libs/prisma.js';
 import crypto from "crypto";
 import bcrypt from "bcrypt";
-import { applyBiddingLimitToProxies, biddingLimitUsage, invalidateBiddingLimit, invalidateBidderAccess } from './bidding.services.js';
+import { applyBiddingLimitToProxies, biddingLimitUsage, invalidateAuctionBiddingLimit, invalidateBiddingLimit, invalidateBidderAccess, LIMIT_USAGE_AUCTION_STATUSES } from './bidding.services.js';
 import { applyLotsVerified } from './lotBidder.services.js';
 import { blockUserAccess, revokeUserTokens, unblockUserAccess } from '../libs/accountBlock.js';
 import { disconnectUser } from '../libs/socket.js';
@@ -459,9 +459,9 @@ export const resetUserMfaService = async ({ targetUuid }) => {
 
 
 /**
- * Sets (amount) or removes (amount null) a user's bidding limit — super admin, from the user page.
- * From the next bid on, no bid, floor bid or proxy maximum of theirs may go above it; proxies they've
- * already left above it are lowered to it (services/bidding.services.js applyBiddingLimitToProxies).
+ * Sets (amount) or removes (amount null) a user's default bidding limit — super admin, from the user page.
+ * It's the budget in every auction that has no limit of its own for them (setUserAuctionBiddingLimitService).
+ * Proxies they've already left above what's left are lowered to it (bidding.services.js applyBiddingLimitToProxies).
  */
 export const setUserBiddingLimitService = async ({ targetUuid, amount, currency, actorId }) => {
     const user = await prisma.user.findFirst({
@@ -511,7 +511,7 @@ export const setUserBiddingLimitService = async ({ targetUuid, amount, currency,
     let proxies = { capped: 0, withdrawn: 0 };
     if (!removing) {
         try {
-            proxies = await applyBiddingLimitToProxies({ userId: user.id, limit: { amount, currency } });
+            proxies = await applyBiddingLimitToProxies({ userId: user.id });
         } catch (error) {
             // the limit is saved and checked on every new bid; only the proxies already left missed out
             console.error(`[admin] could not apply the bidding limit to the proxies of user ${user.id}:`, error);
@@ -527,7 +527,68 @@ export const setUserBiddingLimitService = async ({ targetUuid, amount, currency,
         proxiesCapped: proxies.capped,
         proxiesWithdrawn: proxies.withdrawn,
         // the auction-wise view on the user page, worked out again for the new limit (empty once removed)
-        biddingLimitUsage: await biddingLimitUsage(user.id, updated.biddingLimit),
+        biddingLimitUsage: await biddingLimitUsage(user.id),
+    };
+};
+
+/**
+ * Sets (amount) or removes (amount null) a user's bidding limit for one auction — super admin, from the
+ * user page. It overrides their default limit in that sale, in the auction's currency; lots they win there
+ * are taken off it. Proxies they've already left in the sale above what's left are lowered to it.
+ */
+export const setUserAuctionBiddingLimitService = async ({ targetUuid, auctionUuid, amount, actorId }) => {
+    const user = await prisma.user.findFirst({
+        where: { uuid: targetUuid, deletedAt: null },
+        select: { id: true, role: { select: { name: true } } },
+    });
+    if (!user) {
+        const err = new Error('User not found');
+        err.statusCode = 404;
+        throw err;
+    }
+    if (TEAM_ROLES.includes(user.role.name)) {
+        const err = new Error("Team members don't bid, so they can't have a bidding limit");
+        err.statusCode = 400;
+        throw err;
+    }
+    const auction = await prisma.auction.findFirst({
+        where: { uuid: auctionUuid, deletedAt: null },
+        select: { id: true, title: true, status: true, currency: { select: { code: true } } },
+    });
+    if (!auction) {
+        const err = new Error('Auction not found');
+        err.statusCode = 404;
+        throw err;
+    }
+    if (!LIMIT_USAGE_AUCTION_STATUSES.includes(auction.status)) {
+        const err = new Error(`${auction.title} has finished — its bidding limits can't be changed`);
+        err.statusCode = 409;
+        throw err;
+    }
+
+    const where = { auctionId_userId: { auctionId: auction.id, userId: user.id } };
+    if (amount === null) {
+        await prisma.auctionBiddingLimit.deleteMany({ where: { auctionId: auction.id, userId: user.id } });
+    } else {
+        const data = { amount: String(amount), currency: auction.currency.code, setById: BigInt(actorId) };
+        await prisma.auctionBiddingLimit.upsert({ where, create: { auctionId: auction.id, userId: user.id, ...data }, update: data });
+    }
+
+    // the next bid in the sale reads the new limit; proxies already left there are brought within it
+    await invalidateAuctionBiddingLimit(user.id, auction.id);
+    let proxies = { capped: 0, withdrawn: 0 };
+    try {
+        proxies = await applyBiddingLimitToProxies({ userId: user.id, auctionId: auction.id });
+    } catch (error) {
+        console.error(`[admin] could not apply the auction bidding limit to the proxies of user ${user.id}:`, error);
+    }
+
+    return {
+        uuid: targetUuid,
+        auctionUuid,
+        proxiesCapped: proxies.capped,
+        proxiesWithdrawn: proxies.withdrawn,
+        biddingLimitUsage: await biddingLimitUsage(user.id),
     };
 };
 

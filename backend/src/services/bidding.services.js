@@ -293,13 +293,16 @@ export const invalidateBidderAccess = async ({ auctionId, lotUuids, revokedUserI
 };
 
 // =====================================================================
-// BIDDING LIMIT (optional, per user — set on the user page)
-// A budget for each auction: what the user wins in a sale (hammer prices)
+// BIDDING LIMIT (optional — set on the user page)
+// A budget for one auction: what the user wins in the sale (hammer prices)
 // is taken off it, and no bid, floor bid or proxy maximum may go above what's
-// left. Every auction starts again from the full limit. E.g. a ₹1 Cr limit:
-// they win Lot 1 at ₹25 L, so on the sale's next lots they can bid up to ₹75 L.
+// left. E.g. a ₹1 Cr limit: they win Lot 1 at ₹25 L, so on the sale's next
+// lots they can bid up to ₹75 L.
+//   - each auction can have its own limit for the user (auction_bidding_limits)
+//   - auctions without one use the user's default limit (users.biddingLimit),
+//     a fresh budget in every sale; no default = no limit there
 // It's in one currency; a lot in another currency can't be bid on while it's
-// set (there are no exchange rates to compare with). The limit is cached in
+// set (there are no exchange rates to compare with). Limits are cached in
 // Redis like the eligible set; what's been won is read fresh for each check.
 // =====================================================================
 
@@ -315,23 +318,87 @@ export const spentInAuction = async (userId, auctionId) => {
     return Number(_sum.finalHammerPrice ?? 0);
 };
 
+const BIDDING_LIMIT_TTL_SECONDS = 600;
+
+const cachedLimit = async (key, load) => {
+    const cached = await redis.get(key);
+    if (cached !== null) return cached ? JSON.parse(cached) : null;
+    const limit = await load();
+    await redis.set(key, limit ? JSON.stringify(limit) : "", "EX", BIDDING_LIMIT_TTL_SECONDS);
+    return limit;
+};
+
+/** The user's default limit — { amount, currency } or null. */
+export const getBiddingLimit = (userId) =>
+    cachedLimit(bidKeys.limit(userId), async () => {
+        const user = await prisma.user.findUnique({
+            where: { id: BigInt(userId) },
+            select: { biddingLimit: true, biddingLimitCurrency: true },
+        });
+        return user?.biddingLimit != null ? { amount: Number(user.biddingLimit), currency: user.biddingLimitCurrency ?? "INR" } : null;
+    });
+
+/** The user's own limit for this auction — { amount, currency } or null. */
+const getAuctionBiddingLimit = (userId, auctionId) =>
+    cachedLimit(bidKeys.auctionLimit(userId, auctionId), async () => {
+        const row = await prisma.auctionBiddingLimit.findUnique({
+            where: { auctionId_userId: { auctionId: BigInt(auctionId), userId: BigInt(userId) } },
+            select: { amount: true, currency: true },
+        });
+        return row ? { amount: Number(row.amount), currency: row.currency } : null;
+    });
+
+/** The limit that applies in this auction: its own, else the user's default — { amount, currency, source } or null. */
+export const effectiveBiddingLimit = async (userId, auctionId) => {
+    const own = auctionId ? await getAuctionBiddingLimit(userId, auctionId) : null;
+    if (own) return { ...own, source: "AUCTION" };
+    const fallback = await getBiddingLimit(userId);
+    return fallback ? { ...fallback, source: "DEFAULT" } : null;
+};
+
+/** What's left of the user's limit in this auction (null = no limit there) */
+export const remainingLimit = async (userId, auctionId, limit) => {
+    const current = limit === undefined ? await effectiveBiddingLimit(userId, auctionId) : limit;
+    if (!current) return null;
+    const spent = auctionId ? await spentInAuction(userId, auctionId) : 0;
+    return { ...current, spent, remaining: Math.max(0, current.amount - spent) };
+};
+
+/** Call after a user's default limit changes, so the next bid reads it again. */
+export const invalidateBiddingLimit = async (userId) => {
+    await redis.del(bidKeys.limit(userId)).catch((error) => console.error("[bidding] could not refresh bidding limit:", error));
+};
+
+/** Call after a user's limit for one auction changes. */
+export const invalidateAuctionBiddingLimit = async (userId, auctionId) => {
+    await redis
+        .del(bidKeys.auctionLimit(userId, auctionId))
+        .catch((error) => console.error("[bidding] could not refresh the auction bidding limit:", error));
+};
+
 /** Sales a bidding limit can still be used in */
-const LIMIT_USAGE_AUCTION_STATUSES = ["SCHEDULED", "PREVIEW", "LIVE", "PAUSED"];
+export const LIMIT_USAGE_AUCTION_STATUSES = ["SCHEDULED", "PREVIEW", "LIVE", "PAUSED"];
 
 /**
- * The user page's auction-wise view of a bidding limit: every sale still running or coming up that the
- * user is registered in (or has won lots in), with the hammer prices won there and what's left of the
- * limit. Empty when they have no limit. Live sales first, then by start time.
+ * The user page's auction-wise view: every sale still running or coming up that the user is registered
+ * in, has won lots in, or has a limit for — with the limit that applies there (its own or the default),
+ * the hammer prices won and what's left. Live sales first, then by start time.
  */
-export const biddingLimitUsage = async (userId, limit) => {
-    if (limit === null || limit === undefined) return [];
+export const biddingLimitUsage = async (userId) => {
     const id = BigInt(userId);
     const auctionWhere = { status: { in: LIMIT_USAGE_AUCTION_STATUSES }, deletedAt: null };
-    const [auctions, wins] = await Promise.all([
+    const [auctions, wins, own, user] = await Promise.all([
         prisma.auction.findMany({
-            where: { ...auctionWhere, OR: [{ participants: { some: { userId: id } } }, { winners: { some: { winnerId: id } } }] },
+            where: {
+                ...auctionWhere,
+                OR: [
+                    { participants: { some: { userId: id } } },
+                    { winners: { some: { winnerId: id } } },
+                    { biddingLimits: { some: { userId: id } } },
+                ],
+            },
             orderBy: { startTime: "asc" },
-            select: { id: true, uuid: true, title: true, status: true, startTime: true },
+            select: { id: true, uuid: true, title: true, status: true, startTime: true, currency: { select: { code: true } } },
         }),
         prisma.auctionWinner.groupBy({
             by: ["auctionId"],
@@ -339,62 +406,58 @@ export const biddingLimitUsage = async (userId, limit) => {
             _sum: { finalHammerPrice: true },
             _count: { _all: true },
         }),
+        prisma.auctionBiddingLimit.findMany({
+            where: { userId: id },
+            select: { auctionId: true, amount: true, currency: true, updatedAt: true, setBy: { select: PERSON_NAME_SELECT } },
+        }),
+        prisma.user.findUnique({ where: { id }, select: { biddingLimit: true, biddingLimitCurrency: true } }),
     ]);
     const winsOf = new Map(wins.map((w) => [w.auctionId.toString(), w]));
+    const ownOf = new Map(own.map((row) => [row.auctionId.toString(), row]));
+    const fallback = user?.biddingLimit != null ? { amount: Number(user.biddingLimit), currency: user.biddingLimitCurrency ?? "INR" } : null;
     const running = (a) => Number(["LIVE", "PAUSED"].includes(a.status));
+
     return auctions
         .sort((a, b) => running(b) - running(a))
         .map((auction) => {
-            const w = winsOf.get(auction.id.toString());
+            const key = auction.id.toString();
+            const w = winsOf.get(key);
+            const mine = ownOf.get(key);
             const spent = Number(w?._sum.finalHammerPrice ?? 0);
+            const limit = mine
+                ? {
+                      amount: String(Number(mine.amount)),
+                      currency: mine.currency,
+                      source: "AUCTION",
+                      setAt: mine.updatedAt,
+                      setBy: mine.setBy ? displayName(mine.setBy) : null,
+                  }
+                : fallback
+                  ? { amount: String(fallback.amount), currency: fallback.currency, source: "DEFAULT", setAt: null, setBy: null }
+                  : null;
             return {
-                auction: { uuid: auction.uuid, title: auction.title, status: auction.status, startTime: auction.startTime },
+                auction: {
+                    uuid: auction.uuid,
+                    title: auction.title,
+                    status: auction.status,
+                    startTime: auction.startTime,
+                    currency: auction.currency.code,
+                },
+                limit,
                 lotsWon: w?._count._all ?? 0,
                 spent: String(spent),
-                remaining: String(Math.max(0, Number(limit) - spent)),
+                remaining: limit ? String(Math.max(0, Number(limit.amount) - spent)) : null,
             };
         });
 };
 
-/** What's left of the user's limit in this auction (null = no limit) */
-export const remainingLimit = async (userId, auctionId, limit) => {
-    const current = limit === undefined ? await getBiddingLimit(userId) : limit;
-    if (!current) return null;
-    const spent = auctionId ? await spentInAuction(userId, auctionId) : 0;
-    return { ...current, spent, remaining: Math.max(0, current.amount - spent) };
-};
-
-const BIDDING_LIMIT_TTL_SECONDS = 600;
-
-/** { amount, currency } or null when the user has no limit. */
-export const getBiddingLimit = async (userId) => {
-    const key = bidKeys.limit(userId);
-    const cached = await redis.get(key);
-    if (cached !== null) return cached ? JSON.parse(cached) : null;
-
-    const user = await prisma.user.findUnique({
-        where: { id: BigInt(userId) },
-        select: { biddingLimit: true, biddingLimitCurrency: true },
-    });
-    const limit = user?.biddingLimit != null ? { amount: Number(user.biddingLimit), currency: user.biddingLimitCurrency ?? "INR" } : null;
-    await redis.set(key, limit ? JSON.stringify(limit) : "", "EX", BIDDING_LIMIT_TTL_SECONDS);
-    return limit;
-};
-
-/** Call after a user's limit changes, so the next bid reads it again. */
-export const invalidateBiddingLimit = async (userId) => {
-    await redis.del(bidKeys.limit(userId)).catch((error) => console.error("[bidding] could not refresh bidding limit:", error));
-};
-
 /**
  * After a limit is set or lowered, or the user wins a lot: proxies they left on lots that haven't
- * closed are brought within what's left of the limit in each auction — a maximum above it is lowered
- * to it (keeping its place in the queue), one with nothing left is withdrawn, and one on a lot in
- * another currency is withdrawn. `auctionId` limits it to one sale. With no limit, nothing changes.
+ * closed are brought within what's left of the limit that applies in each auction — a maximum above
+ * it is lowered to it (keeping its place in the queue), one with nothing left is withdrawn, and one on
+ * a lot in another currency is withdrawn. `auctionId` limits it to one sale. Sales with no limit: untouched.
  */
-export const applyBiddingLimitToProxies = async ({ userId, limit, auctionId = null }) => {
-    if (!limit) return { capped: 0, withdrawn: 0 };
-
+export const applyBiddingLimitToProxies = async ({ userId, auctionId = null }) => {
     const rows = await prisma.autoBid.findMany({
         where: {
             bidderId: BigInt(userId),
@@ -416,11 +479,11 @@ export const applyBiddingLimitToProxies = async ({ userId, limit, auctionId = nu
         },
     });
 
-    // what's left of the limit in each auction the proxies are in
-    const remainingIn = new Map();
+    // the limit that applies, and what's left of it, in each auction the proxies are in
+    const budgetIn = new Map();
     for (const row of rows) {
         const key = row.item.auctionId.toString();
-        if (!remainingIn.has(key)) remainingIn.set(key, Math.max(0, limit.amount - (await spentInAuction(userId, key))));
+        if (!budgetIn.has(key)) budgetIn.set(key, await remainingLimit(userId, key));
     }
 
     let capped = 0;
@@ -431,18 +494,19 @@ export const applyBiddingLimitToProxies = async ({ userId, limit, auctionId = nu
         withdrawn++;
     };
     for (const row of rows) {
+        const budget = budgetIn.get(row.item.auctionId.toString());
+        if (!budget) continue; // no limit in this sale
         const code = row.item.currency?.code ?? row.item.auction.currency.code;
         const key = bidKeys.proxies(row.item.uuid);
-        const cap = remainingIn.get(row.item.auctionId.toString());
 
-        if (code !== limit.currency) {
-            await withdraw(row, key, `The bidder's bidding limit is in ${limit.currency}`);
-        } else if (cap <= 0) {
+        if (code !== budget.currency) {
+            await withdraw(row, key, `The bidder's bidding limit is in ${budget.currency}`);
+        } else if (budget.remaining <= 0) {
             await withdraw(row, key, "The bidder has used up their bidding limit in this auction");
-        } else if (Number(row.maxAmount) > cap) {
+        } else if (Number(row.maxAmount) > budget.remaining) {
             const live = await redis.hget(key, String(userId));
-            if (live) await redis.hset(key, String(userId), JSON.stringify({ ...JSON.parse(live), max: cap }));
-            await prisma.autoBid.update({ where: { id: row.id }, data: { maxAmount: String(cap) } });
+            if (live) await redis.hset(key, String(userId), JSON.stringify({ ...JSON.parse(live), max: budget.remaining }));
+            await prisma.autoBid.update({ where: { id: row.id }, data: { maxAmount: String(budget.remaining) } });
             capped++;
         }
     }
@@ -457,9 +521,7 @@ export const applyBiddingLimitAfterWin = async (lotUuid) => {
             select: { auctionId: true, winnerId: true },
         });
         if (!win) return;
-        const limit = await getBiddingLimit(win.winnerId);
-        if (!limit) return;
-        await applyBiddingLimitToProxies({ userId: win.winnerId, limit, auctionId: win.auctionId });
+        await applyBiddingLimitToProxies({ userId: win.winnerId, auctionId: win.auctionId });
     } catch (error) {
         console.error(`[bidding] could not apply the bidding limit after lot ${lotUuid} sold:`, error);
     }
@@ -470,7 +532,7 @@ export const applyBiddingLimitAfterWin = async (lotUuid) => {
  * `who` words the message: "you" for the bidder, or e.g. "Paddle #101" for the auctioneer's console.
  */
 const assertWithinBiddingLimit = async ({ userId, auctionId, amount, currencyCode, who = null }) => {
-    const limit = await getBiddingLimit(userId);
+    const limit = await effectiveBiddingLimit(userId, auctionId);
     if (!limit) return;
 
     const max = formatMoney(limit.amount, limit.currency);

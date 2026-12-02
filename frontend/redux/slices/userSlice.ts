@@ -1,5 +1,5 @@
 import { createSlice } from "@reduxjs/toolkit";
-import { changeUserRole, changeUserStatus, createUser, getAllUsers, getUserById, requestKycDocuments, reviewUserKyc, setBiddingLimit, setKycStatus, setLotsVerified, setPhoneBidder, setUserActive, updateUserDetails, uploadUserKyc } from "@/services/operations/user.api";
+import { changeUserRole, changeUserStatus, createUser, getAllUsers, getUserById, requestKycDocuments, reviewUserKyc, setAuctionBiddingLimit, setBiddingLimit, setKycStatus, setLotsVerified, setPhoneBidder, setUserActive, updateUserDetails, uploadUserKyc } from "@/services/operations/user.api";
 import { User, Pagination, GetAllUsersParams } from "@/lib/types/user.types";
 
 interface UserState {
@@ -276,6 +276,18 @@ const userSlice = createSlice({
                 }
             })
             .addCase(setBiddingLimit.rejected, (state) => {
+                state.changingBiddingLimitFor = null;
+            })
+
+            .addCase(setAuctionBiddingLimit.pending, (state, action) => {
+                state.changingBiddingLimitFor = action.meta.arg.uuid;
+            })
+            .addCase(setAuctionBiddingLimit.fulfilled, (state, action) => {
+                state.changingBiddingLimitFor = null;
+                const { uuid, biddingLimitUsage } = action.payload.data;
+                if (state.selectedUser?.uuid === uuid) state.selectedUser.biddingLimitUsage = biddingLimitUsage ?? [];
+            })
+            .addCase(setAuctionBiddingLimit.rejected, (state) => {
                 state.changingBiddingLimitFor = null;
             })
 
