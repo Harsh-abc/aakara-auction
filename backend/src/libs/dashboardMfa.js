@@ -23,7 +23,7 @@ export const DASHBOARD_ROLES = ["SUPER_ADMIN", "ADMIN", "AUCTIONEER", "OPERATION
 export const isDashboardRole = (role) => DASHBOARD_ROLES.includes(role);
 
 // how long an authenticator code keeps the dashboard open
-export const MFA_VALID_MS = 6 * 60 * 60 * 1000;
+export const MFA_VALID_MS = 12 * 60 * 60 * 1000;
 
 /** When a code entered at `verifiedAt` stops counting (epoch ms), or null when it already has / never was. */
 export const mfaValidUntil = (verifiedAt, now = Date.now()) => {
