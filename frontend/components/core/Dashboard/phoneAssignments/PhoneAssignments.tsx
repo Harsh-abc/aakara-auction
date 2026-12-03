@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import toast from "react-hot-toast"
-import { ArrowRight, Layers, Loader2, Phone, PhoneCall, Search, X } from "lucide-react"
+import { ArrowRight, Download, Layers, Loader2, Phone, PhoneCall, Search, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -164,7 +164,17 @@ export function PhoneAssignments() {
                 </div>
                 <Button
                     type="button"
-                    className="ml-auto h-9 gap-1.5 bg-[#7C3AED] px-3 text-[12px] text-white hover:bg-[#7C3AED]/90"
+                    variant="outline"
+                    className="ml-auto h-9 gap-1.5 px-3 text-[12px]"
+                    disabled={data.lots.length === 0}
+                    onClick={() => downloadAssignmentsCsv(data)}
+                >
+                    <Download className="h-3.5 w-3.5" />
+                    Download CSV
+                </Button>
+                <Button
+                    type="button"
+                    className="h-9 gap-1.5 bg-[#7C3AED] px-3 text-[12px] text-white hover:bg-[#7C3AED]/90"
                     disabled={activeOperators.length === 0 || (withPhone === 0 && assignedCount === 0)}
                     onClick={() => setBulkOpen(true)}
                 >
@@ -209,6 +219,88 @@ export function PhoneAssignments() {
             )}
         </div>
     )
+}
+
+const csvCell = (value: string | number | null | undefined) => {
+    let text = value == null ? "" : String(value)
+    // stop a spreadsheet reading a name like "=SUM(…)" as a formula
+    if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+const slugify = (text: string) =>
+    text
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 60) || "auction"
+
+const csvTime = new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: DASHBOARD_TIME_ZONE,
+})
+
+// the whole auction, lot by lot: one row per phone bidder on the lot with the Operations user calling them
+// (lots without phone bidders get one empty row, so every lot is listed)
+function downloadAssignmentsCsv(data: PhoneAssignmentsData) {
+    if (!data.auction) return
+    const emailOf = new Map(data.operators.map((op) => [op.uuid, op.email]))
+    const header = [
+        "Lot #",
+        "Artist",
+        "Title",
+        "Lot status",
+        "Paddle",
+        "Phone bidder",
+        "Interested in lot",
+        "Operations user",
+        "Operations email",
+        "Assigned by",
+        "Assigned at",
+        "Assignment status",
+    ]
+    const rows: (string | null)[][] = []
+    for (const lot of data.lots) {
+        const lotCells = [lot.itemNumber, lot.artistName, lot.title, LOT_STATUS_LABELS[lot.status] ?? lot.status]
+        const lineOf = new Map(lot.assignments.map((a) => [a.bidder.uuid, a]))
+        const listed = new Set<string | null>()
+        const assignmentCells = (a: PhoneAssignmentLot["assignments"][number] | undefined) =>
+            a
+                ? [
+                      a.operator.name ?? "Operations user",
+                      emailOf.get(a.operator.uuid) ?? "",
+                      a.assignedBy,
+                      csvTime.format(new Date(a.updatedAt)),
+                      a.problem ? `Problem: ${a.problem}` : "Assigned",
+                  ]
+                : ["", "", "", "", "Not assigned"]
+
+        for (const b of lot.phoneBidders) {
+            listed.add(b.uuid)
+            rows.push([...lotCells, b.paddle, b.name, b.phoneInterest ? "Yes" : "No", ...assignmentCells(lineOf.get(b.uuid))])
+        }
+        // pairs whose bidder is no longer a verified phone bidder on the lot
+        for (const a of lot.assignments) {
+            if (listed.has(a.bidder.uuid)) continue
+            rows.push([...lotCells, a.bidder.paddle, a.bidder.name, "", ...assignmentCells(a)])
+        }
+        if (lot.phoneBidders.length === 0 && lot.assignments.length === 0) {
+            rows.push([...lotCells, "", "", "", "", "", "", "", "No phone bidders"])
+        }
+    }
+    const csv = [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")
+
+    // BOM so Excel reads names in UTF-8
+    const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }))
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `${slugify(data.auction.title)}-phone-assignments.csv`
+    link.click()
+    URL.revokeObjectURL(url)
 }
 
 const Stat = ({ label, value }: { label: string; value: string }) => (
