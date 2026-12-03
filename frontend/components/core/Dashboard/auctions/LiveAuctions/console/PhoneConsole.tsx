@@ -49,7 +49,6 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
 
     // the lot picked by hand; null = follow whichever lot is live
     const [pickedLot, setPickedLot] = useState<string | null>(null);
-    const [picked, setPicked] = useState<string | null>(null);
     // which of my phone bidders I'm bidding for, when I have several on the lot (null = the first)
     const [pickedBidder, setPickedBidder] = useState<string | null>(null);
     const [confirm, setConfirm] = useState<{ amount: string } | null>(null);
@@ -164,7 +163,8 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
     const code = lot?.currency.code ?? auction.currency.code;
 
     const options = position?.bidOptions ?? [];
-    const selectedAmount = picked && options.includes(picked) ? picked : options[0] ?? null;
+    // the amount can't be picked here: always the next ask
+    const selectedAmount = options[0] ?? null;
     const myBidderLeads = Boolean(myBidder?.uuid && position?.leader?.uuid === myBidder.uuid);
     const bidBlocked = !myBidder
         ? "Assign a phone bidder to this lot first"
@@ -194,7 +194,6 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                 following={pickedLot === null}
                 onPick={(uuid) => {
                     setPickedLot(uuid === sale.liveLotUuid ? null : uuid);
-                    setPicked(null);
                     setPickedBidder(null);
                 }}
             />
@@ -224,19 +223,18 @@ export default function PhoneConsole({ auctionUuid }: { auctionUuid: string }) {
                                     <div className="shrink-0">
                                         <p className="text-[12px] font-semibold text-[#414141]">Bid amount</p>
                                         <div className="mt-1.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                            {/* shown for reference only — the phone console always bids the next ask */}
                                             {(options.length ? options : [null, null, null]).map((option, index) => {
-                                                const selectable = Boolean(option) && !paused;
                                                 const selected = option !== null && option === selectedAmount;
                                                 return (
                                                     <button
                                                         key={option ?? index}
                                                         type="button"
-                                                        disabled={!selectable}
-                                                        onClick={() => option && setPicked(option)}
+                                                        disabled
+                                                        aria-disabled
                                                         className={cn(
-                                                            "flex h-12 flex-col justify-center rounded-[6px] border px-4 text-left transition-colors",
-                                                            selected ? "border-[#7C3AED] bg-purple-50" : "border-[#D9D9D9] bg-white",
-                                                            selectable ? "cursor-pointer hover:border-[#7C3AED]" : "cursor-default",
+                                                            "flex h-12 cursor-not-allowed flex-col justify-center rounded-[6px] border px-4 text-left",
+                                                            selected ? "border-[#7C3AED] bg-purple-50" : "border-[#D9D9D9] bg-white opacity-60",
                                                             !option && "opacity-50"
                                                         )}
                                                     >
