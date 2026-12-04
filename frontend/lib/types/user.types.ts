@@ -113,6 +113,7 @@ export interface GetAllUsersParams {
     page?: number;
     limit?: number;
     search?: string;
+    status?: string;
     emailVerified?: "true" | "false";
     kycStatus?: string;
     role?: string;

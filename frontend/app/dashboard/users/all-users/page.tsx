@@ -4,20 +4,10 @@ import { UsersTable } from "@/components/core/Dashboard/users/users-table";
 import { Field } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { SearchIcon } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { AppDispatch, RootState } from "@/redux/store";
-import { getAllUsers } from "@/services/operations/user.api";
+import { useUsersPage } from "@/hooks/useUsersPage";
 
 export default function AllUsers() {
-    const [search, setSearch] = useState("")
-
-    const dispatch = useDispatch<AppDispatch>();
-    const { users, loading, error } = useSelector((state: RootState) => state.user);
-
-    useEffect(() => {
-        dispatch(getAllUsers({ page: 1, limit: 100 }));
-    }, [dispatch]);
+    const { users, error, search, setSearch, serverPagination } = useUsersPage();
 
     return (
         <div className="px-8 py-8">
@@ -31,7 +21,7 @@ export default function AllUsers() {
                     <div className="flex items-center gap-4 w-87.5 h-10">
                         <Field className="max-w-sm">
                             <InputGroup className="bg-white">
-                                <InputGroupInput id="inline-start-input" placeholder="Search New Users" value={search}
+                                <InputGroupInput id="inline-start-input" placeholder="Search name, email or phone" value={search}
                                     onChange={(e) => setSearch(e.target.value)} />
                                 <InputGroupAddon align="inline-start">
                                     <SearchIcon className="text-muted-foreground" />
@@ -41,13 +31,8 @@ export default function AllUsers() {
                     </div>
                 </div>
 
-                {loading ? (
-                    <p className="text-sm text-muted-foreground">Loading users...</p>
-                ) : error ? (
-                    <p className="text-sm text-red-500">{error}</p>
-                ) : (
-                    <UsersTable columns={columns} data={users} search={search} />
-                )}
+                {error && <p className="pb-2 text-sm text-red-500">{error}</p>}
+                <UsersTable columns={columns} data={users} serverPagination={serverPagination} />
 
             </div>
         </div>

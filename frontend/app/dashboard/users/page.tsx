@@ -11,23 +11,12 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { auctionData } from "@/lib/data";
-import { AppDispatch, RootState } from "@/redux/store";
-import { getAllUsers } from "@/services/operations/user.api";
+import { useUsersPage } from "@/hooks/useUsersPage";
 // import { auctionData } from "@/lib/data";
 import { Search, SearchIcon } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
 
 export default function Users() {
-    const [search, setSearch] = useState("")
-
-    const dispatch = useDispatch<AppDispatch>();
-    const { users, loading, error } = useSelector((state: RootState) => state.user);
-
-    useEffect(() => {
-        dispatch(getAllUsers({ page: 1, limit: 100 }));
-    }, [dispatch]);
-
+    const { users, error, search, setSearch, serverPagination } = useUsersPage();
 
     const items = [
         { label: "All", value: "all" },
@@ -52,7 +41,7 @@ export default function Users() {
                     <div className="flex items-center gap-4 w-87.5 h-10">
                         <Field className="max-w-sm">
                             <InputGroup className="bg-white">
-                                <InputGroupInput id="inline-start-input" placeholder="Search auctions..." value={search}
+                                <InputGroupInput id="inline-start-input" placeholder="Search name, email or phone" value={search}
                                     onChange={(e) => setSearch(e.target.value)} />
                                 <InputGroupAddon align="inline-start">
                                     <SearchIcon className="text-muted-foreground" />
@@ -103,7 +92,8 @@ export default function Users() {
                 </div>
 
 
-                <UsersTable columns={bidderColumns} data={users} search={search} />
+                {error && <p className="pb-2 text-sm text-red-500">{error}</p>}
+                <UsersTable columns={bidderColumns} data={users} serverPagination={serverPagination} />
 
             </div>
         </div>

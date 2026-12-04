@@ -44,7 +44,7 @@ const withUploadedDocumentTypes = ({ documents, ...kyc }) => ({
     )],
 });
 
-export const getAllUsersService = async ({ page, limit, search, emailVerified, kycStatus, role, auction, withProxies }) => {
+export const getAllUsersService = async ({ page, limit, search, status, emailVerified, kycStatus, role, auction, withProxies }) => {
     // CSV export: proxy bids not withdrawn, on this auction's lots when filtered by one
     const proxies = withProxies === 'true';
     // one role, or several comma-separated ("USER,BIDDER")
@@ -58,11 +58,21 @@ export const getAllUsersService = async ({ page, limit, search, emailVerified, k
         ...(emailVerified && { emailVerified: emailVerified === 'true' }),
         ...(kycStatus && { kyc: { status: kycStatus } }),
         ...(roles.length && { role: { name: { in: roles } } }),
+        ...(status && { status }),
+        // every word has to match something, so "first last" finds a full name
         ...(search && {
-            OR: [
-                { username: { contains: search, mode: 'insensitive' } },
-                { email: { contains: search, mode: 'insensitive' } },
-            ],
+            AND: search.split(/\s+/).map((word) => {
+                const contains = { contains: word, mode: 'insensitive' };
+                return {
+                    OR: [
+                        { username: contains },
+                        { email: contains },
+                        { phone: contains },
+                        { profile: { is: { firstName: contains } } },
+                        { profile: { is: { lastName: contains } } },
+                    ],
+                };
+            }),
         }),
     };
 
@@ -173,7 +183,8 @@ export const getAllUsersService = async ({ page, limit, search, emailVerified, k
                     },
                 },
             },
-            orderBy: { createdAt: 'desc' },
+            // id breaks ties, so nobody is skipped or repeated between pages
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             skip: (page - 1) * limit,
             take: limit,
         }),

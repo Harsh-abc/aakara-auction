@@ -9,29 +9,21 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AppDispatch, RootState } from "@/redux/store";
-import { getAllUsers } from "@/services/operations/user.api";
+import { useUsersPage } from "@/hooks/useUsersPage";
 // import { suspended } from "@/lib/data";
 // import { auctionData } from "@/lib/data";
 import { Plus, Search, SearchIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import { useMemo } from "react";
 
 export default function SuspendedUsers() {
-    const [search, setSearch] = useState("")
+    const { users, error, search, setSearch, serverPagination } = useUsersPage({ status: "SUSPENDED" });
 
-    const dispatch = useDispatch<AppDispatch>();
-    const { users, loading, error } = useSelector((state: RootState) => state.user);
-
+    // drops a user from the list as soon as they're reactivated
     const suspendedUsers = useMemo(
-        () => (users ?? []).filter((u) => u.status === "SUSPENDED"),
+        () => users.filter((u) => u.status === "SUSPENDED"),
         [users]
     );
-
-    useEffect(() => {
-        dispatch(getAllUsers({ page: 1, limit: 100 }));
-    }, [dispatch]);
 
     const items = [
         { label: "All", value: "all" },
@@ -53,7 +45,7 @@ export default function SuspendedUsers() {
                     <div className="flex items-center gap-4 w-87.5 h-10">
                         <Field className="max-w-sm">
                             <InputGroup className="bg-white">
-                                <InputGroupInput id="inline-start-input" placeholder="Search New Users" value={search}
+                                <InputGroupInput id="inline-start-input" placeholder="Search name, email or phone" value={search}
                                     onChange={(e) => setSearch(e.target.value)} />
                                 <InputGroupAddon align="inline-start">
                                     <SearchIcon className="text-muted-foreground" />
@@ -65,7 +57,8 @@ export default function SuspendedUsers() {
                 </div>
 
 
-                <UsersTable columns={columns} data={suspendedUsers} search={search} />
+                {error && <p className="pb-2 text-sm text-red-500">{error}</p>}
+                <UsersTable columns={columns} data={suspendedUsers} serverPagination={serverPagination} />
 
             </div>
         </div>

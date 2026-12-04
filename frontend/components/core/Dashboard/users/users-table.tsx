@@ -5,6 +5,8 @@ import * as React from "react"
 import {
     ColumnDef,
     flexRender,
+    type OnChangeFn,
+    type PaginationState,
     RowData,
     useTable,
 } from "@tanstack/react-table"
@@ -27,21 +29,39 @@ import { Button } from "@/components/ui/button"
 interface UsersTableProps<TData extends RowData> {
     columns: ColumnDef<AppTableFeatures, TData>[]
     data: TData[],
-    search: string
+    /** filters the rows in `data`; leave out when the API does the searching */
+    search?: string
+    /** `data` is a single page from the API (see useUsersPage) instead of the whole list */
+    serverPagination?: {
+        pagination: PaginationState
+        onPaginationChange: OnChangeFn<PaginationState>
+        total: number
+        loading: boolean
+    }
 }
 
-export function UsersTable<TData extends RowData>({
+// page indexes to show as buttons: first, last and those around the current one (null = a gap)
+const pageButtons = (current: number, count: number) => {
+    const shown = Array.from({ length: count }, (_, index) => index).filter(
+        (index) => index === 0 || index === count - 1 || Math.abs(index - current) <= 2
+    )
+    return shown.flatMap((index, i) => (i > 0 && index - shown[i - 1] > 1 ? [null, index] : [index]))
+}
+
+export function UsersTable<TData extends RowData & { uuid: string }>({
     columns,
     data,
-    search
+    search = "",
+    serverPagination
 }: UsersTableProps<TData>) {
 
     const [rowSelection, setRowSelection] = React.useState({})
 
-    const [pagination, setPagination] = React.useState({
+    const [localPagination, setLocalPagination] = React.useState<PaginationState>({
         pageIndex: 0,
         pageSize: 7,
     })
+    const pagination = serverPagination?.pagination ?? localPagination
 
     const table = useTable({
         features: appTableFeatures,
@@ -54,11 +74,14 @@ export function UsersTable<TData extends RowData>({
             pagination,
         },
 
+        // selection follows the user, not the row's position on the page
+        getRowId: (user) => user.uuid,
         enableRowSelection: true,
 
         onRowSelectionChange: setRowSelection,
 
-        onPaginationChange: setPagination,
+        onPaginationChange: serverPagination?.onPaginationChange ?? setLocalPagination,
+        ...(serverPagination && { manualPagination: true, rowCount: serverPagination.total }),
 
         globalFilterFn: "includesString",
     })
@@ -96,7 +119,7 @@ export function UsersTable<TData extends RowData>({
                     </TableHeader>
 
 
-                    <TableBody className="bg-white">
+                    <TableBody className={serverPagination?.loading ? "bg-white opacity-60" : "bg-white"}>
 
                         {table.getRowModel().rows?.length ? (
 
@@ -135,7 +158,7 @@ export function UsersTable<TData extends RowData>({
                                     colSpan={columns.length}
                                     className="h-24 text-center"
                                 >
-                                    No users found.
+                                    {serverPagination?.loading ? "Loading users..." : "No users found."}
                                 </TableCell>
                             </TableRow>
 
@@ -173,10 +196,9 @@ export function UsersTable<TData extends RowData>({
                         Back
                     </Button>
 
-                    {Array.from(
-                        { length: table.getPageCount() },
-                        (_, index) => index
-                    ).map((pageIndex) => (
+                    {pageButtons(pagination.pageIndex, table.getPageCount()).map((pageIndex, i) => pageIndex === null ? (
+                        <span key={`gap-${i}`} className="px-1 text-xs text-muted-foreground">…</span>
+                    ) : (
                         <Button
                             key={pageIndex}
                             variant={
@@ -232,8 +254,13 @@ export function UsersTable<TData extends RowData>({
                             <SelectItem value="50">50</SelectItem>
                         </SelectContent>
                     </Select>
-                </div>
 
+                    {serverPagination && serverPagination.total > 0 && (
+                        <span className="text-[11px] text-muted-foreground">
+                            {serverPagination.total.toLocaleString("en-IN")} total
+                        </span>
+                    )}
+                </div>
 
 
             </div>
