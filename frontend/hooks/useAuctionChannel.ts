@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useSyncExternalStore } from "react"
+import { usePathname } from "next/navigation"
 
 import { useAppSelector } from "@/hooks/redux"
 import { reportServerEvent } from "@/lib/networkHealth"
@@ -61,7 +62,8 @@ export function useAuctionChannel(auctionUuid: string | null | undefined, handle
 
         let joinedBefore = false
         const join = () => {
-            socket.emit(joinEvent, { auctionUuid })
+            // the page this tab is on, for the dashboard's "who's watching" sheet (staff tabs aren't counted)
+            socket.emit(joinEvent, staff ? { auctionUuid } : { auctionUuid, page: window.location.pathname })
             if (joinedBefore) handlersRef.current.onReconnect?.()
             joinedBefore = true
         }
@@ -101,6 +103,14 @@ export function useAuctionChannel(auctionUuid: string | null | undefined, handle
             socket.off("bid:new", onStaff)
         }
     }, [auctionUuid, staff])
+
+    // moving between lots of the same sale keeps the room joined — tell the server the new page
+    const pathname = usePathname()
+    useEffect(() => {
+        if (!auctionUuid || staff) return
+        const socket = getSocket()
+        if (socket.connected) socket.emit("auction:page", { auctionUuid, page: pathname })
+    }, [auctionUuid, staff, pathname])
 
     return connected
 }

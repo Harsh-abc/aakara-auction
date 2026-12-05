@@ -299,8 +299,11 @@ export const exportLiveUsersService = async () => {
         orderBy: { startTime: "asc" },
     });
 
-    const header = ["Auction", "Status", "Lot on the block", "Viewer", "Name", "Username", "Email", "Phone", "Role", "Paddle", "Tabs open", "Last seen (IST)"];
+    const header = ["Auction", "Status", "Lot on the block", "Viewer", "Name", "Username", "Email", "Phone", "Role", "Paddle", "Page URL", "Tabs open", "Last seen (IST)"];
     const lines = [];
+    // full links on the storefront's domain; a person with several tabs gets each page, one per line
+    const site = (process.env.FRONTEND_URL ?? "").replace(/\/+$/, "");
+    const pageUrls = (pages) => pages.map((page) => `${site}${page}`).join("\n");
 
     for (const auction of auctions) {
         const viewers = await listViewers(auction.uuid);
@@ -347,6 +350,7 @@ export const exportLiveUsersService = async () => {
                 user?.phone ?? "",
                 user?.role?.name ?? "",
                 paddleByUser.get(viewer.id) ?? "",
+                pageUrls(viewer.pages),
                 viewer.tabs,
                 sheetTime(viewer.lastSeen),
             ]);
@@ -363,11 +367,12 @@ export const exportLiveUsersService = async () => {
                 "",
                 "",
                 "",
+                pageUrls([...new Set(guests.flatMap((guest) => guest.pages))]),
                 guests.reduce((total, guest) => total + guest.tabs, 0),
                 sheetTime(Math.max(...guests.map((guest) => guest.lastSeen))),
             ]);
         }
-        if (viewers.length === 0) lines.push([...base, "Nobody watching", "", "", "", "", "", "", 0, ""]);
+        if (viewers.length === 0) lines.push([...base, "Nobody watching", "", "", "", "", "", "", "", 0, ""]);
     }
 
     return { csv: toCsv(header, lines), liveSales: auctions.length };

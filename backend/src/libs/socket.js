@@ -136,7 +136,7 @@ export const initSocket = (server) => {
             }
         });
 
-        socket.on("auction:join", async ({ auctionUuid } = {}, ack) => {
+        socket.on("auction:join", async ({ auctionUuid, page } = {}, ack) => {
             try {
                 if (!UUID_RE.test(auctionUuid ?? "")) return reply(ack, { ok: false, message: "Invalid auction id" });
                 if (!(await canWatchAuction(auctionUuid, user))) return reply(ack, { ok: false, message: "Auction not found" });
@@ -144,11 +144,17 @@ export const initSocket = (server) => {
                 if (!socket.connected) return;
                 socket.join(rooms.auction(auctionUuid));
                 reply(ack, { ok: true });
-                await viewers.join(socket, auctionUuid);
+                await viewers.join(socket, auctionUuid, page);
             } catch (error) {
                 console.error("[socket] auction:join failed:", error);
                 reply(ack, { ok: false, message: "Could not join the auction" });
             }
+        });
+
+        // the tab moved to another page of a sale it's already in (e.g. the next lot)
+        socket.on("auction:page", ({ auctionUuid, page } = {}) => {
+            if (!UUID_RE.test(auctionUuid ?? "")) return;
+            viewers.page(socket, auctionUuid, page).catch((error) => console.error("[socket] viewer page failed:", error));
         });
 
         socket.on("auction:leave", ({ auctionUuid } = {}) => {
