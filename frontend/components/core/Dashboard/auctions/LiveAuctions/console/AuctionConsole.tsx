@@ -678,6 +678,8 @@ export const CurrentAsk = ({ position, code }: { position: ConsolePosition; code
 
 export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: string; connected: boolean }) => {
     const showNames = useShowBidderNames();
+    // the auctioneer calls bids by paddle from across the room, so their log shows paddles larger
+    const isAuctioneer = useAppSelector((state) => state.auth.role) === "AUCTIONEER";
     return (
     <aside className="flex min-h-80 flex-1 flex-col rounded-[8px] bg-[#F4F4F4] p-3 lg:min-h-64">
         <div className="flex items-center justify-between px-1 pb-3">
@@ -707,7 +709,12 @@ export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: stri
                                 )}
                             >
                                 <div className="flex items-baseline justify-between gap-2">
-                                    <span className="min-w-0 truncate font-medium text-[#555555]">
+                                    <span
+                                        className={cn(
+                                            "min-w-0 truncate font-medium text-[#555555]",
+                                            isAuctioneer && "text-[16px] font-semibold text-[#414141]"
+                                        )}
+                                    >
                                         {paddleLabel(bid.bidder, showNames)}
                                     </span>
                                     <span className="shrink-0 font-semibold text-[#414141] tabular-nums">
