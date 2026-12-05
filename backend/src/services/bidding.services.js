@@ -192,6 +192,72 @@ const restoreProxies = async (lotUuid, lotId) => {
     await pipe.exec();
 };
 
+/**
+ * A finished sale (ended / cancelled) switches its proxies off (flushAuctionBids).
+ * When the sale is reopened (cancelled → draft → scheduled …) those proxies are
+ * switched back on for lots that haven't closed, so bidders see them again and
+ * they bid when their lot opens. Withdrawn proxies stay withdrawn.
+ * Bidders who may no longer bid on the lot (access taken away while the sale was
+ * closed) get theirs withdrawn instead, and the bidding limit is applied again.
+ */
+const reactivateProxies = async (auctionUuid) => {
+    const rows = await prisma.autoBid.findMany({
+        where: {
+            isActive: false,
+            withdrawnAt: null,
+            item: { auction: { uuid: auctionUuid }, status: { in: [...PROXY_LOT_STATUSES, "ACTIVE"] } },
+        },
+        select: { id: true, itemId: true, bidderId: true, maxAmount: true, createdAt: true, item: { select: { uuid: true, auctionId: true } } },
+    });
+    if (rows.length === 0) return;
+    const auctionId = rows[0].item.auctionId;
+
+    const allowed = await prisma.lotBidder.findMany({
+        where: {
+            itemId: { in: [...new Set(rows.map((row) => row.itemId))] },
+            userId: { in: [...new Set(rows.map((row) => row.bidderId))] },
+            ...ELIGIBLE_LOT_BIDDER_WHERE,
+        },
+        select: { itemId: true, userId: true },
+    });
+    const mayBid = new Set(allowed.map((row) => `${row.itemId}:${row.userId}`));
+    const back = rows.filter((row) => mayBid.has(`${row.itemId}:${row.bidderId}`));
+    const lost = rows.filter((row) => !mayBid.has(`${row.itemId}:${row.bidderId}`));
+
+    if (back.length) {
+        // updatedAt goes back to when the bidder set the proxy, not the reopen
+        await prisma.$executeRaw`
+            UPDATE auto_bids SET "isActive" = true, "updatedAt" = "createdAt"
+            WHERE id = ANY(${back.map((row) => row.id)}) AND "isActive" = false AND "withdrawnAt" IS NULL
+        `;
+        // lots already loaded in Redis don't reload from the table — put the proxies back there
+        // (original time, so equal maximums keep their order); the other lots pick them up
+        // with restoreProxies when first loaded
+        const lotUuids = [...new Set(back.map((row) => row.item.uuid))];
+        const loaded = new Set();
+        for (const uuid of lotUuids) if (await redis.exists(bidKeys.lot(uuid))) loaded.add(uuid);
+        if (loaded.size) {
+            const pipe = redis.pipeline();
+            for (const row of back) {
+                if (!loaded.has(row.item.uuid)) continue;
+                pipe.hsetnx(bidKeys.proxies(row.item.uuid), row.bidderId.toString(), JSON.stringify({ max: Number(row.maxAmount), at: row.createdAt.getTime() }));
+            }
+            await pipe.exec();
+        }
+    }
+    if (lost.length) {
+        await prisma.autoBid.updateMany({
+            where: { id: { in: lost.map((row) => row.id) } },
+            data: { withdrawnAt: new Date(), withdrawnReason: "The bidder's access to the lot was withdrawn" },
+        });
+    }
+
+    for (const userId of new Set(back.map((row) => row.bidderId.toString()))) {
+        await applyBiddingLimitToProxies({ userId, auctionId });
+    }
+    console.info(`[bidding] auction ${auctionUuid} reopened: ${back.length} proxy bid(s) switched back on, ${lost.length} withdrawn`);
+};
+
 /** The lot's live state, loaded from the database the first time it's needed. */
 const ensureLotState = async (lotUuid) => {
     const existing = await readLotState(lotUuid);
@@ -2438,6 +2504,12 @@ export const syncAuctionBidding = async (auctionUuid) => {
         await flushAuctionBids(auctionUuid);
         return;
     }
+
+    // reopened after it was cancelled: its proxies come back on (a no-op otherwise);
+    // before the live lot loads, so it picks them up. Never blocks the status change.
+    await reactivateProxies(auctionUuid).catch((error) =>
+        console.error(`[bidding] could not switch the proxies of auction ${auctionUuid} back on:`, error)
+    );
 
     for (const { uuid } of auction.items) await syncLotBidding(uuid);
     emitTo(rooms.auction(auctionUuid), "auction:status", { auctionUuid, status: auction.status });
