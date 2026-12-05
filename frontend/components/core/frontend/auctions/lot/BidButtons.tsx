@@ -80,6 +80,8 @@ export function BidButtons({
     // still in play — same rule as the engine's "proxy:outbid" (out once a live bid goes past the maximum),
     // so the outbid toast and the buttons switching happen together (currentBid updates over the socket)
     const proxyInPlay = liveProxy && (lot.currentBid === null || Number(lot.currentBid) <= Number(proxyMax))
+    // the lot hasn't opened yet but the sale's proxy switch is off — a proxy already left still shows (disabled)
+    const lockedProxy = !proxyOpen && isUpcomingLot(lot) && proxyMax !== null
 
     if (swapLiveProxy && proxyInPlay) {
         return (
@@ -102,12 +104,12 @@ export function BidButtons({
                     Place bid
                 </button>
             )}
-            {(proxyOpen || liveProxy) && (
+            {(proxyOpen || liveProxy || lockedProxy) && (
                 <button
                     type="button"
                     onClick={() => onBid("proxy", lot)}
                     disabled={!proxyOpen}
-                    title={proxyOpen ? undefined : proxyInPlay ? "Proxy bids can't be changed once the lot opens" : "Your proxy bid has been outbid"}
+                    title={proxyOpen ? undefined : lockedProxy ? "Proxy bids are closed for this sale" : proxyInPlay ? "Proxy bids can't be changed once the lot opens" : "Your proxy bid has been outbid"}
                     className={cn(BUTTON, BUTTON_OUTLINE)}
                 >
                     {proxyAmount ? `Your proxy bid · ${proxyAmount}` : "Proxy bid"}
