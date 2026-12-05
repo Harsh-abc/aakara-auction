@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import { FileSpreadsheet, Loader2 } from "lucide-react"
+import toast from "react-hot-toast"
 
 import { useAppSelector } from "@/hooks/redux"
 import { canAccessPage } from "@/lib/constants/dashboardAccess"
 import { cn } from "@/lib/utils"
-import { getLiveUsers, type LiveUsers } from "@/services/operations/liveStream.api"
+import { downloadLiveUsers, getLiveUsers, type LiveUsers } from "@/services/operations/liveStream.api"
 
 // once a minute: the count is read from Redis (no recount), but there's no need to hammer it —
 // the console itself gets bids over the socket, this badge is only a glance
@@ -20,6 +22,9 @@ export function LiveUsersBadge() {
     const token = useAppSelector((state) => state.auth.accessToken)
     const role = useAppSelector((state) => state.auth.role)
     const [auctions, setAuctions] = useState<LiveUsers["auctions"]>([])
+    const [exporting, setExporting] = useState(false)
+    // the sheet carries names and contacts — only roles that see bidder names (not auctioneer / operations)
+    const canExport = role === "SUPER_ADMIN" || role === "ADMIN"
 
     useEffect(() => {
         if (!token) return
@@ -79,7 +84,7 @@ export function LiveUsersBadge() {
     )
 
     const className = "flex h-8 items-stretch text-[13px]"
-    return canAccessPage(CONSOLE_URL, role) ? (
+    const badge = canAccessPage(CONSOLE_URL, role) ? (
         <Link href={CONSOLE_URL} title={title} className={cn(className, "transition-opacity hover:opacity-85")}>
             {content}
         </Link>
@@ -87,5 +92,34 @@ export function LiveUsersBadge() {
         <span title={title} className={className}>
             {content}
         </span>
+    )
+
+    if (!canExport) return badge
+
+    const download = async () => {
+        setExporting(true)
+        try {
+            await downloadLiveUsers(token)
+        } catch {
+            toast.error("Couldn't download the list of who's watching")
+        } finally {
+            setExporting(false)
+        }
+    }
+
+    return (
+        <div className="flex items-center gap-1.5">
+            {badge}
+            <button
+                type="button"
+                onClick={download}
+                disabled={exporting}
+                title="Download who's watching (Excel)"
+                aria-label="Download who's watching as an Excel sheet"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-emerald-200 bg-white text-emerald-700 transition-colors hover:bg-emerald-50 disabled:opacity-60"
+            >
+                {exporting ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
+            </button>
+        </div>
     )
 }

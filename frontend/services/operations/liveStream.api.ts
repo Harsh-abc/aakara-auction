@@ -1,7 +1,7 @@
 import { apiConnector } from "../apiConnector"
 import { liveStreamEndPoints } from "../api"
 
-const { VIEWER_TOKEN_API, WATCH_ACCESS_API, HOST_TOKEN_API, ON_AIR_API, LIVE_USERS_API, ANNOUNCE_API, REMOVE_VIEWER_API, BANS_API, UNBAN_API, WATCHERS_API } = liveStreamEndPoints
+const { VIEWER_TOKEN_API, WATCH_ACCESS_API, HOST_TOKEN_API, ON_AIR_API, LIVE_USERS_API, LIVE_USERS_EXPORT_API, ANNOUNCE_API, REMOVE_VIEWER_API, BANS_API, UNBAN_API, WATCHERS_API } = liveStreamEndPoints
 
 export type LiveStreamAccess = {
     /** LiveKit server, wss://… */
@@ -105,6 +105,23 @@ export type LiveUsers = {
 export async function getLiveUsers(token: string | null): Promise<LiveUsers> {
     const response = await apiConnector({ method: "GET", url: LIVE_USERS_API, header: auth(token) })
     return response.data.data
+}
+
+// super admin / admin: download the sheet of who's on the live sales right now (opens in Excel)
+export async function downloadLiveUsers(token: string | null): Promise<void> {
+    const response = await apiConnector<Blob>({
+        method: "GET",
+        url: LIVE_USERS_EXPORT_API,
+        header: auth(token),
+        responseType: "blob",
+    })
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `live-users-${stamp}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
 }
 
 // ban = also block them from rejoining this auction's stream

@@ -2,7 +2,8 @@ import { AccessToken } from "livekit-server-sdk";
 
 import prisma from "../libs/prisma.js";
 import { listWatcherTabs } from "../libs/liveWatchers.js";
-import { readViewerCounts } from "../libs/viewers.js";
+import { listViewers, readViewerCounts } from "../libs/viewers.js";
+import { toCsv } from "../utils/csv.js";
 import { isDashboardRole } from "../libs/dashboardMfa.js";
 import { canSeeAuction, LIVE_ACCESS_MESSAGE, LIVE_ACCESS_RESTRICTED } from "../libs/liveAccess.js";
 import { serializeBigInt } from "../utils/serialize.js";
@@ -265,6 +266,111 @@ export const getLiveUsersService = async () => {
             viewers: counts.get(auction.uuid) ?? 0,
         })),
     };
+};
+
+// spreadsheet times in the sale's zone (IST), e.g. "05 Dec 2026, 14:32:10"
+const sheetTime = (ms) =>
+    new Intl.DateTimeFormat("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+        timeZone: "Asia/Kolkata",
+    }).format(new Date(ms));
+
+/**
+ * The Excel sheet (CSV) of who's on the live sales' lot pages right now: one row per signed-in
+ * person with their name, contact and paddle, and one row per sale counting its guests (a guest is
+ * a browser, not a person we can name). Built on demand — nothing polls it.
+ */
+export const exportLiveUsersService = async () => {
+    const auctions = await prisma.auction.findMany({
+        where: { status: { in: ["LIVE", "PAUSED"] }, deletedAt: null },
+        select: {
+            id: true,
+            uuid: true,
+            title: true,
+            status: true,
+            items: { where: { status: "ACTIVE" }, select: { itemNumber: true }, take: 1 },
+        },
+        orderBy: { startTime: "asc" },
+    });
+
+    const header = ["Auction", "Status", "Lot on the block", "Viewer", "Name", "Username", "Email", "Phone", "Role", "Paddle", "Tabs open", "Last seen (IST)"];
+    const lines = [];
+
+    for (const auction of auctions) {
+        const viewers = await listViewers(auction.uuid);
+        const signedIn = viewers.filter((viewer) => viewer.kind === "user" && /^\d+$/.test(viewer.id));
+        const userIds = signedIn.map((viewer) => BigInt(viewer.id));
+        const [users, paddles] = userIds.length
+            ? await Promise.all([
+                  prisma.user.findMany({
+                      where: { id: { in: userIds } },
+                      select: {
+                          id: true,
+                          username: true,
+                          email: true,
+                          phone: true,
+                          role: { select: { name: true } },
+                          profile: { select: { firstName: true, lastName: true, displayName: true } },
+                      },
+                  }),
+                  prisma.auctionParticipant.findMany({
+                      where: { auctionId: auction.id, userId: { in: userIds } },
+                      select: { userId: true, paddleNumber: true },
+                  }),
+              ])
+            : [[], []];
+        const userById = new Map(users.map((user) => [String(user.id), user]));
+        const paddleByUser = new Map(paddles.map((row) => [String(row.userId), row.paddleNumber]));
+
+        const status = auction.status === "LIVE" ? "Live" : "Paused";
+        const lot = auction.items[0] ? `Lot #${auction.items[0].itemNumber}` : "Between lots";
+        const base = [auction.title, status, lot];
+
+        // most recently active first
+        for (const viewer of signedIn.sort((a, b) => b.lastSeen - a.lastSeen)) {
+            const user = userById.get(viewer.id);
+            const profile = user?.profile;
+            const name =
+                profile?.displayName || [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || "";
+            lines.push([
+                ...base,
+                "Signed in",
+                name,
+                user?.username ?? "(account removed)",
+                user?.email ?? "",
+                user?.phone ?? "",
+                user?.role?.name ?? "",
+                paddleByUser.get(viewer.id) ?? "",
+                viewer.tabs,
+                sheetTime(viewer.lastSeen),
+            ]);
+        }
+
+        const guests = viewers.filter((viewer) => viewer.kind !== "user");
+        if (guests.length) {
+            lines.push([
+                ...base,
+                `Guests (${guests.length})`,
+                "Not signed in",
+                "",
+                "",
+                "",
+                "",
+                "",
+                guests.reduce((total, guest) => total + guest.tabs, 0),
+                sheetTime(Math.max(...guests.map((guest) => guest.lastSeen))),
+            ]);
+        }
+        if (viewers.length === 0) lines.push([...base, "Nobody watching", "", "", "", "", "", "", 0, ""]);
+    }
+
+    return { csv: toCsv(header, lines), liveSales: auctions.length };
 };
 
 // =====================================================================

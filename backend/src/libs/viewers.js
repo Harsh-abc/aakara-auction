@@ -75,6 +75,31 @@ export const readViewerCounts = async (auctionUuids) => {
     return new Map(auctionUuids.map((auctionUuid, index) => [auctionUuid, Number(values[index]?.split("|")[0]) || 0]));
 };
 
+/**
+ * Who has the sale's lot pages open right now, one entry per person (account, guest browser or
+ * bare connection): { kind: "user" | "guest" | "socket", id, tabs, lastSeen (ms) }. Stale tabs are skipped.
+ */
+export const listViewers = async (auctionUuid) => {
+    const raw = await redis.zrangebyscore(keys.tabs(auctionUuid), Date.now() - STALE_MS, "+inf", "WITHSCORES");
+    const people = new Map();
+    for (let index = 0; index < raw.length; index += 2) {
+        const tab = raw[index];
+        const seenAt = Number(raw[index + 1]);
+        const viewer = tab.includes("#") ? tab.slice(0, tab.lastIndexOf("#")) : tab;
+        const [prefix, ...rest] = viewer.split(":");
+        const entry = people.get(viewer) ?? {
+            kind: prefix === "u" ? "user" : prefix === "g" ? "guest" : "socket",
+            id: rest.join(":"),
+            tabs: 0,
+            lastSeen: 0,
+        };
+        entry.tabs += 1;
+        entry.lastSeen = Math.max(entry.lastSeen, seenAt);
+        people.set(viewer, entry);
+    }
+    return [...people.values()];
+};
+
 const GUEST_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The handshake's guest id, if it's a well-formed one. */

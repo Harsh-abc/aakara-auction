@@ -118,6 +118,7 @@ export const liveStreamEndPoints = {
     HOST_TOKEN_API: (auctionUuid: string) => `${BASE_URL}/api/live/${auctionUuid}/host-token`,
     ON_AIR_API: `${BASE_URL}/api/live/on-air`,
     LIVE_USERS_API: `${BASE_URL}/api/live/live-users`,
+    LIVE_USERS_EXPORT_API: `${BASE_URL}/api/live/live-users/export`,
     ANNOUNCE_API: (auctionUuid: string) => `${BASE_URL}/api/live/${auctionUuid}/announce`,
     REMOVE_VIEWER_API: (auctionUuid: string, identity: string) =>
         `${BASE_URL}/api/live/${auctionUuid}/viewers/${encodeURIComponent(identity)}/remove`,
