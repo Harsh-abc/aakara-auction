@@ -11,6 +11,18 @@ import { downloadLiveUsers, getLiveUsersDetail, type LiveUsersDetail } from "@/s
 
 const time = new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })
 
+// the failure in words, from the HTTP status — so "why is this empty?" answers itself
+export const describeFailure = (error: unknown) => {
+    const response = (error as { response?: { status?: number; data?: { message?: string } } })?.response
+    const status = response?.status
+    const serverMessage = response?.data?.message
+    if (!response) return "No answer from the backend — it isn't running or can't be reached."
+    if (status === 404) return "404 — the backend is running older code without this feature. Deploy / restart the backend."
+    if (status === 401) return "401 — your session expired. Sign in again."
+    if (status === 403) return `403 — ${serverMessage ?? "your role or authenticator check doesn't allow this"}.`
+    return `${status} — ${serverMessage ?? "the backend hit an error"}. Check the backend logs.`
+}
+
 // the page part of a URL, for showing — the full URL is the link
 const pathOf = (url: string) => {
     try {
@@ -48,7 +60,8 @@ export function WhoIsWatchingPanel() {
     const [open, setOpen] = useState(false)
     const [data, setData] = useState<LiveUsersDetail | null>(null)
     const [loading, setLoading] = useState(false)
-    const [failed, setFailed] = useState(false)
+    // why the last fetch failed, in words — null when it worked
+    const [failed, setFailed] = useState<string | null>(null)
     const [exporting, setExporting] = useState(false)
 
     const load = useCallback(() => {
@@ -56,11 +69,11 @@ export function WhoIsWatchingPanel() {
         getLiveUsersDetail(token)
             .then((result) => {
                 setData(result)
-                setFailed(false)
+                setFailed(null)
             })
             .catch((error) => {
                 console.warn("[who's watching] fetch failed:", error)
-                setFailed(true)
+                setFailed(describeFailure(error))
             })
             .finally(() => setLoading(false))
     }, [token])
@@ -126,9 +139,7 @@ export function WhoIsWatchingPanel() {
 
                 <div className="max-h-[60vh] overflow-y-auto">
                     {failed ? (
-                        <p className="px-3 py-6 text-center text-[12px] text-red-600">
-                            Couldn&apos;t reach the server. Check the backend is running the latest code, then refresh.
-                        </p>
+                        <p className="px-3 py-6 text-center text-[12px] text-red-600">{failed}</p>
                     ) : !data && loading ? (
                         <p className="flex items-center justify-center gap-2 px-3 py-6 text-[12px] text-slate-500">
                             <Loader2 className="size-3.5 animate-spin" /> Loading…

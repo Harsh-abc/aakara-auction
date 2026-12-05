@@ -8,7 +8,7 @@ import { canAccessPage } from "@/lib/constants/dashboardAccess"
 import { cn } from "@/lib/utils"
 import { getLiveUsers, type LiveUsers } from "@/services/operations/liveStream.api"
 
-import { WhoIsWatchingPanel } from "./WhoIsWatchingPanel"
+import { describeFailure, WhoIsWatchingPanel } from "./WhoIsWatchingPanel"
 
 // once a minute: the count is read from Redis (no recount), but there's no need to hammer it —
 // the console itself gets bids over the socket, this badge is only a glance
@@ -23,7 +23,7 @@ export function LiveUsersBadge() {
     const role = useAppSelector((state) => state.auth.role)
     const [auctions, setAuctions] = useState<LiveUsers["auctions"]>([])
     // the last fetch failed (e.g. the backend is down or not yet updated) — shown, not hidden
-    const [failed, setFailed] = useState(false)
+    const [failed, setFailed] = useState<string | null>(null)
     // who's watching carries names, contacts and pages — only roles that see bidder names (not auctioneer / operations)
     const canSeeWho = role === "SUPER_ADMIN" || role === "ADMIN"
 
@@ -37,12 +37,12 @@ export function LiveUsersBadge() {
                 .then((data) => {
                     if (cancelled) return
                     setAuctions(data.auctions ?? [])
-                    setFailed(false)
+                    setFailed(null)
                 })
                 .catch((error) => {
                     if (cancelled) return
                     console.warn("[live users] fetch failed:", error)
-                    setFailed(true)
+                    setFailed(describeFailure(error))
                 })
         }
         load()
@@ -69,7 +69,7 @@ export function LiveUsersBadge() {
             ? `Lot #${first.liveLot}`
             : first.title
     const title = failed
-        ? "Couldn't fetch who's online — retrying every minute"
+        ? `Couldn't fetch who's online: ${failed} (retrying every minute)`
         : running
           ? auctions
                 .map(
