@@ -1,7 +1,7 @@
 import { apiConnector } from "../apiConnector"
 import { liveStreamEndPoints } from "../api"
 
-const { VIEWER_TOKEN_API, WATCH_ACCESS_API, HOST_TOKEN_API, ON_AIR_API, ANNOUNCE_API, REMOVE_VIEWER_API, BANS_API, UNBAN_API, WATCHERS_API } = liveStreamEndPoints
+const { VIEWER_TOKEN_API, WATCH_ACCESS_API, HOST_TOKEN_API, ON_AIR_API, LIVE_USERS_API, ANNOUNCE_API, REMOVE_VIEWER_API, BANS_API, UNBAN_API, WATCHERS_API } = liveStreamEndPoints
 
 export type LiveStreamAccess = {
     /** LiveKit server, wss://… */
@@ -85,6 +85,25 @@ export async function announceOnAir(auctionUuid: string, token: string | null): 
 
 export async function getOnAirStreams(token: string | null): Promise<OnAirStreams> {
     const response = await apiConnector({ method: "GET", url: ON_AIR_API, header: auth(token) })
+    return response.data.data
+}
+
+export type LiveUsers = {
+    /** sales that are LIVE or PAUSED right now */
+    auctions: {
+        uuid: string
+        title: string
+        status: "LIVE" | "PAUSED"
+        /** item number of the lot on the block, null between lots */
+        liveLot: number | null
+        /** people with the sale's lot pages open (accounts / browsers, not tabs) */
+        viewers: number
+    }[]
+}
+
+// navbar badge: who's on the live sales right now
+export async function getLiveUsers(token: string | null): Promise<LiveUsers> {
+    const response = await apiConnector({ method: "GET", url: LIVE_USERS_API, header: auth(token) })
     return response.data.data
 }
 
