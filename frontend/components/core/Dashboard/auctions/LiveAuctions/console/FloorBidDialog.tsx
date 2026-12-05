@@ -116,15 +116,16 @@ export default function FloorBidDialog({
 
     const query = paddle.trim().replace(/^#/, "").toLowerCase();
     const exact = floorBidders.find((bidder) => bidder.paddle.toLowerCase() === query) ?? null;
-    const proxyCount = floorBidders.filter((bidder) => bidder.proxyMax !== null).length;
-    const interestedCount = floorBidders.filter((bidder) => bidder.phoneInterest).length;
-    const inTab = (bidder: (typeof floorBidders)[number]) =>
-        filter === "all" || (filter === "proxy" ? bidder.proxyMax !== null : bidder.phoneInterest);
-    // narrowed by what's typed (paddle prefix or name), with an exact paddle match first
     // a proxy is outbid only once the bidding has gone past its max — a proxy whose max equals the current bid
-    // still stands. Outbid proxies drop to the end of the list.
+    // still stands. Outbid proxies leave the Proxies tab and drop to the end of the All list.
     const isOutbid = (bidder: (typeof floorBidders)[number]) =>
         bidder.proxyMax !== null && currentBid !== null && Number(bidder.proxyMax) < Number(currentBid);
+    const hasLiveProxy = (bidder: (typeof floorBidders)[number]) => bidder.proxyMax !== null && !isOutbid(bidder);
+    const proxyCount = floorBidders.filter(hasLiveProxy).length;
+    const interestedCount = floorBidders.filter((bidder) => bidder.phoneInterest).length;
+    // narrowed by what's typed (paddle prefix or name), with an exact paddle match first
+    const inTab = (bidder: (typeof floorBidders)[number]) =>
+        filter === "all" || (filter === "proxy" ? hasLiveProxy(bidder) : bidder.phoneInterest);
     // paddles that bid on this lot, most recent first — they're the ones the auctioneer is most likely to bid for again
     const recentRank = new Map<string, number>();
     for (const bid of recentBids) {
@@ -350,7 +351,9 @@ export default function FloorBidDialog({
                                     : query
                                     ? "No verified bidder on this lot matches that paddle or name"
                                     : filter === "proxy"
-                                      ? "No bidder holds a proxy on this lot"
+                                      ? floorBidders.some((bidder) => bidder.proxyMax !== null)
+                                        ? "Every proxy on this lot is outbid — they're in the All tab"
+                                        : "No bidder holds a proxy on this lot"
                                       : filter === "interested"
                                         ? "No phone bidder is interested in this lot — pick their lots on Manage Bidders"
                                         : "No verified bidders on this lot"}
