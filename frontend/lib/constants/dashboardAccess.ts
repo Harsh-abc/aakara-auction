@@ -4,7 +4,7 @@
 //
 //   SUPER_ADMIN  every page
 //   ADMIN        Auctions & Lots (create, live, past, upcoming, lot preview) + Manage Bidders + Proxy Bids
-//   AUCTIONEER   Live Auctions, Bidding Console, Manage Bidders, Bid History, Proxy Bids
+//   AUCTIONEER   Live Auctions, Bidding Console, Manage Bidders, Bid History (no Proxy Bids page — the console's proxy book only)
 //   OPERATIONS   Create Auctions, lot preview, Proxy Bids (the on / off switches only), Phone Console
 //   (every role) the Dashboard home, and Settings → General (their own profile)
 //
@@ -44,7 +44,7 @@ const PAGE_RULES: { path: RegExp; roles: Role[] }[] = [
     { path: /^\/dashboard\/phone-console(\/|$)/, roles: [SA, "OPERATIONS"] },
     { path: /^\/dashboard\/bid-history(\/|$)/, roles: [SA, "AUCTIONEER"] },
     // admin / operations switch proxy bidding on and off per auction (operations see only the switches)
-    { path: /^\/dashboard\/proxy-bids(\/|$)/, roles: [SA, "ADMIN", "AUCTIONEER", "OPERATIONS"] },
+    { path: /^\/dashboard\/proxy-bids(\/|$)/, roles: [SA, "ADMIN", "OPERATIONS"] },
     // live video studio (header "Go live" button) — the roles that can host in the API
     { path: /^\/dashboard\/go-live(\/|$)/, roles: [SA, "ADMIN", "AUCTIONEER"] },
 
