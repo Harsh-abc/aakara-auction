@@ -61,7 +61,7 @@ export default function TeamSettings() {
         : roleFilter === "ALL" ? undefined : roleFilter;
 
     useEffect(() => {
-        dispatch(getAllUsers({ page: 1, limit: 100, ...(fetchRole && { role: fetchRole }) }));
+        dispatch(getAllUsers({ all: true, ...(fetchRole && { role: fetchRole }) }));
     }, [dispatch, fetchRole]);
 
     const filteredUsers = useMemo(() => {

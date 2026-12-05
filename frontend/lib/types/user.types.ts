@@ -119,6 +119,8 @@ export interface GetAllUsersParams {
     role?: string;
     /** auction uuid — only users registered for that auction */
     auction?: string;
+    /** fetch every page (the API serves 100 at most per page) and return them all as one list — not sent to the API */
+    all?: boolean;
 }
 
 export interface UserAuctionParticipation {

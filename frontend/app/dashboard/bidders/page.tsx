@@ -55,7 +55,7 @@ export default function Bidders() {
     // With an auction picked, only the bidders registered for it
     useEffect(() => {
         const request = ++latestRequest.current;
-        dispatch(getAllUsers({ page: 1, limit: 100, role: "BIDDER", ...(auctionUuid && { auction: auctionUuid }) }))
+        dispatch(getAllUsers({ all: true, role: "BIDDER", ...(auctionUuid && { auction: auctionUuid }) }))
             .unwrap()
             .then((res) => request === latestRequest.current && setTotal(res.data.pagination.total))
             .catch(() => request === latestRequest.current && setTotal(null));

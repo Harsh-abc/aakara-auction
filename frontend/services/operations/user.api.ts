@@ -62,19 +62,33 @@ export const getAllUsers = createAsyncThunk<
     async (params, { getState, rejectWithValue }) => {
         try {
             const token = getState().auth.accessToken;
+            const { all, ...query } = params;
 
-            const response = await apiConnector<GetAllUsersResponse>({
-                method: "GET",
-                url: GET_ALL_USERS_API,
-                params,
-                header: { Authorization: `Bearer ${token}` },
-            });
+            // `all`: walk every page, 100 at a time (the API's most), and hand back one list of everyone
+            const firstPage = all ? 1 : query.page;
+            const users: User[] = [];
+            for (let page = firstPage; ; page = (page ?? 1) + 1) {
+                const response = await apiConnector<GetAllUsersResponse>({
+                    method: "GET",
+                    url: GET_ALL_USERS_API,
+                    params: all ? { ...query, page, limit: 100 } : query,
+                    header: { Authorization: `Bearer ${token}` },
+                });
 
-            if (!response.data.success) {
-                return rejectWithValue(response.data.message || "Could not fetch users");
+                if (!response.data.success) {
+                    return rejectWithValue(response.data.message || "Could not fetch users");
+                }
+                if (!all) return response.data;
+
+                const { users: batch, pagination } = response.data.data;
+                users.push(...batch);
+                if (batch.length === 0 || (page ?? 1) >= pagination.totalPages) {
+                    return {
+                        ...response.data,
+                        data: { ...response.data.data, users, pagination: { ...pagination, page: 1, limit: users.length, totalPages: 1 } },
+                    };
+                }
             }
-
-            return response.data;
         } catch (error) {
             return rejectWithValue(getErrorMessage(error, "Could not fetch users. Try again."));
         }
@@ -293,7 +307,7 @@ export const createUser = createAsyncThunk<
 
             // refresh the users table with the new user, keeping the list's filters
             // (the team page asks only for team roles)
-            dispatch(getAllUsers(getState().user.usersParams ?? { page: 1, limit: 100 }));
+            dispatch(getAllUsers(getState().user.usersParams ?? { all: true }));
 
             return response.data;
         } catch (error) {

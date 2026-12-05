@@ -36,7 +36,7 @@ export default function NewUsers() {
     }, [users]);
 
     useEffect(() => {
-        dispatch(getAllUsers({ page: 1, limit: 100 }));
+        dispatch(getAllUsers({ all: true }));
     }, [dispatch]);
 
 
