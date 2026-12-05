@@ -1,7 +1,7 @@
 import { apiConnector } from "../apiConnector"
 import { liveStreamEndPoints } from "../api"
 
-const { VIEWER_TOKEN_API, WATCH_ACCESS_API, HOST_TOKEN_API, ON_AIR_API, LIVE_USERS_API, LIVE_USERS_EXPORT_API, ANNOUNCE_API, REMOVE_VIEWER_API, BANS_API, UNBAN_API, WATCHERS_API } = liveStreamEndPoints
+const { VIEWER_TOKEN_API, WATCH_ACCESS_API, HOST_TOKEN_API, ON_AIR_API, LIVE_USERS_API, LIVE_USERS_DETAIL_API, LIVE_USERS_EXPORT_API, ANNOUNCE_API, REMOVE_VIEWER_API, BANS_API, UNBAN_API, WATCHERS_API } = liveStreamEndPoints
 
 export type LiveStreamAccess = {
     /** LiveKit server, wss://… */
@@ -104,6 +104,37 @@ export type LiveUsers = {
 // navbar badge: who's on the live sales right now
 export async function getLiveUsers(token: string | null): Promise<LiveUsers> {
     const response = await apiConnector({ method: "GET", url: LIVE_USERS_API, header: auth(token) })
+    return response.data.data
+}
+
+export type LiveUserPerson = {
+    uuid: string | null
+    name: string | null
+    username: string
+    email: string | null
+    phone: string | null
+    role: string | null
+    paddle: string | null
+    /** full URLs of the pages they have open, one per tab */
+    pages: string[]
+    tabs: number
+    lastSeen: string
+}
+
+export type LiveUsersDetail = {
+    auctions: {
+        uuid: string
+        title: string
+        status: "LIVE" | "PAUSED"
+        liveLot: number | null
+        people: LiveUserPerson[]
+        guests: { count: number; tabs: number; pages: string[]; lastSeen: string | null }
+    }[]
+}
+
+// super admin / admin: who's watching, with the page URL each has open (fetched when the panel opens)
+export async function getLiveUsersDetail(token: string | null): Promise<LiveUsersDetail> {
+    const response = await apiConnector({ method: "GET", url: LIVE_USERS_DETAIL_API, header: auth(token) })
     return response.data.data
 }
 

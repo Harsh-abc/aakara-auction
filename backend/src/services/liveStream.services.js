@@ -282,11 +282,12 @@ const sheetTime = (ms) =>
     }).format(new Date(ms));
 
 /**
- * The Excel sheet (CSV) of who's on the live sales' lot pages right now: one row per signed-in
- * person with their name, contact and paddle, and one row per sale counting its guests (a guest is
- * a browser, not a person we can name). Built on demand — nothing polls it.
+ * Who's on the live sales' lot pages right now, per sale: each signed-in person with their name,
+ * contact, paddle and the page URLs they have open, and the guests (a guest is a browser, not a
+ * person we can name) summed up. Built on demand — nothing polls it. Feeds the dashboard's
+ * "Who's watching" panel and its Excel sheet.
  */
-export const exportLiveUsersService = async () => {
+export const getLiveUsersDetailService = async () => {
     const auctions = await prisma.auction.findMany({
         where: { status: { in: ["LIVE", "PAUSED"] }, deletedAt: null },
         select: {
@@ -299,11 +300,10 @@ export const exportLiveUsersService = async () => {
         orderBy: { startTime: "asc" },
     });
 
-    const header = ["Auction", "Status", "Lot on the block", "Viewer", "Name", "Username", "Email", "Phone", "Role", "Paddle", "Page URL", "Tabs open", "Last seen (IST)"];
-    const lines = [];
-    // full links on the storefront's domain; a person with several tabs gets each page, one per line
+    // full links on the storefront's domain
     const site = (process.env.FRONTEND_URL ?? "").replace(/\/+$/, "");
-    const pageUrls = (pages) => pages.map((page) => `${site}${page}`).join("\n");
+    const toUrls = (pages) => pages.map((page) => `${site}${page}`);
+    const result = [];
 
     for (const auction of auctions) {
         const viewers = await listViewers(auction.uuid);
@@ -315,6 +315,7 @@ export const exportLiveUsersService = async () => {
                       where: { id: { in: userIds } },
                       select: {
                           id: true,
+                          uuid: true,
                           username: true,
                           email: true,
                           phone: true,
@@ -331,48 +332,82 @@ export const exportLiveUsersService = async () => {
         const userById = new Map(users.map((user) => [String(user.id), user]));
         const paddleByUser = new Map(paddles.map((row) => [String(row.userId), row.paddleNumber]));
 
-        const status = auction.status === "LIVE" ? "Live" : "Paused";
-        const lot = auction.items[0] ? `Lot #${auction.items[0].itemNumber}` : "Between lots";
-        const base = [auction.title, status, lot];
-
         // most recently active first
-        for (const viewer of signedIn.sort((a, b) => b.lastSeen - a.lastSeen)) {
-            const user = userById.get(viewer.id);
-            const profile = user?.profile;
-            const name =
-                profile?.displayName || [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || "";
+        const people = signedIn
+            .sort((a, b) => b.lastSeen - a.lastSeen)
+            .map((viewer) => {
+                const user = userById.get(viewer.id);
+                const profile = user?.profile;
+                return {
+                    uuid: user?.uuid ?? null,
+                    name: profile?.displayName || [profile?.firstName, profile?.lastName].filter(Boolean).join(" ") || null,
+                    username: user?.username ?? "(account removed)",
+                    email: user?.email ?? null,
+                    phone: user?.phone ?? null,
+                    role: user?.role?.name ?? null,
+                    paddle: paddleByUser.get(viewer.id) ?? null,
+                    pages: toUrls(viewer.pages),
+                    tabs: viewer.tabs,
+                    lastSeen: new Date(viewer.lastSeen).toISOString(),
+                };
+            });
+
+        const guestViewers = viewers.filter((viewer) => viewer.kind !== "user");
+        result.push({
+            uuid: auction.uuid,
+            title: auction.title,
+            status: auction.status,
+            liveLot: auction.items[0]?.itemNumber ?? null,
+            people,
+            guests: {
+                count: guestViewers.length,
+                tabs: guestViewers.reduce((total, guest) => total + guest.tabs, 0),
+                pages: toUrls([...new Set(guestViewers.flatMap((guest) => guest.pages))]),
+                lastSeen: guestViewers.length
+                    ? new Date(Math.max(...guestViewers.map((guest) => guest.lastSeen))).toISOString()
+                    : null,
+            },
+        });
+    }
+
+    return { auctions: result };
+};
+
+/** The same, as the Excel sheet (CSV): one row per signed-in person, one per sale for its guests. */
+export const exportLiveUsersService = async () => {
+    const { auctions } = await getLiveUsersDetailService();
+    const header = ["Auction", "Status", "Lot on the block", "Viewer", "Name", "Username", "Email", "Phone", "Role", "Paddle", "Page URL", "Tabs open", "Last seen (IST)"];
+    const lines = [];
+
+    for (const auction of auctions) {
+        const base = [
+            auction.title,
+            auction.status === "LIVE" ? "Live" : "Paused",
+            auction.liveLot !== null ? `Lot #${auction.liveLot}` : "Between lots",
+        ];
+        for (const person of auction.people) {
             lines.push([
                 ...base,
                 "Signed in",
-                name,
-                user?.username ?? "(account removed)",
-                user?.email ?? "",
-                user?.phone ?? "",
-                user?.role?.name ?? "",
-                paddleByUser.get(viewer.id) ?? "",
-                pageUrls(viewer.pages),
-                viewer.tabs,
-                sheetTime(viewer.lastSeen),
+                person.name ?? "",
+                person.username,
+                person.email ?? "",
+                person.phone ?? "",
+                person.role ?? "",
+                person.paddle ?? "",
+                // a person with several tabs gets each page, one per line in the cell
+                person.pages.join("\n"),
+                person.tabs,
+                sheetTime(Date.parse(person.lastSeen)),
             ]);
         }
-
-        const guests = viewers.filter((viewer) => viewer.kind !== "user");
-        if (guests.length) {
-            lines.push([
-                ...base,
-                `Guests (${guests.length})`,
-                "Not signed in",
-                "",
-                "",
-                "",
-                "",
-                "",
-                pageUrls([...new Set(guests.flatMap((guest) => guest.pages))]),
-                guests.reduce((total, guest) => total + guest.tabs, 0),
-                sheetTime(Math.max(...guests.map((guest) => guest.lastSeen))),
-            ]);
+        const { guests } = auction;
+        if (guests.count) {
+            lines.push([...base, `Guests (${guests.count})`, "Not signed in", "", "", "", "", "", guests.pages.join("\n"), guests.tabs, sheetTime(Date.parse(guests.lastSeen))]);
         }
-        if (viewers.length === 0) lines.push([...base, "Nobody watching", "", "", "", "", "", "", "", 0, ""]);
+        if (auction.people.length === 0 && guests.count === 0) {
+            lines.push([...base, "Nobody watching", "", "", "", "", "", "", "", 0, ""]);
+        }
     }
 
     return { csv: toCsv(header, lines), liveSales: auctions.length };
