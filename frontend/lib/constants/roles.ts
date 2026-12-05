@@ -11,6 +11,12 @@ export const LOT_CONTROL_ROLES = ["SUPER_ADMIN", "ADMIN", "AUCTIONEER"]
 export const canControlLots = (role: string | null | undefined) =>
     !!role && LOT_CONTROL_ROLES.includes(role)
 
+// roles that send auctioneer callouts to everyone watching — the auctioneer's own login does not see the panel
+const CALLOUT_ROLES = ["SUPER_ADMIN", "ADMIN"]
+
+export const canSendCallouts = (role: string | null | undefined) =>
+    !!role && CALLOUT_ROLES.includes(role)
+
 // the auctioneer (bidding console) and operations (phone console) work by paddle number only and never
 // see who is behind a paddle; super admins and admins see every bidder's name, whatever the bid's source
 const NAME_HIDDEN_ROLES = ["AUCTIONEER", "OPERATIONS"]

@@ -19,7 +19,7 @@ import { useAppDispatch, useAppSelector } from "@/hooks/redux";
 import { NetworkBanner } from "@/components/common/NetworkBanner";
 import { useAuctionChannel } from "@/hooks/useAuctionChannel";
 import { getErrorMessage } from "@/lib/apiError";
-import { canControlLots } from "@/lib/constants/roles";
+import { canControlLots, canSendCallouts } from "@/lib/constants/roles";
 import type { AuctionConsole as ConsoleData, ConsoleLot, ConsolePosition, HammerResult, StaffBid } from "@/lib/types/bidding.types";
 import { cn } from "@/lib/utils";
 import { setLotLive } from "@/services/operations/auction.api";
@@ -51,7 +51,9 @@ const FLOOR_STATUSES = ["LIVE", "PAUSED"];
 export default function AuctionConsole({ auctionUuid }: { auctionUuid: string }) {
     const dispatch = useAppDispatch();
     const token = useAppSelector((state) => state.auth.accessToken);
-    const canControl = canControlLots(useAppSelector((state) => state.auth.role));
+    const role = useAppSelector((state) => state.auth.role);
+    const canControl = canControlLots(role);
+    const canCallout = canSendCallouts(role);
     const lotControlUuid = useAppSelector((state) => state.auction.lotControlUuid);
 
     const [data, setData] = useState<ConsoleData | null>(null);
@@ -395,7 +397,7 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
                             code={code}
                         />
                     )}
-                    {canControl && lot && position && (
+                    {canCallout && lot && position && (
                         <CalloutPanel lot={lot} position={position} code={code} token={token} disabled={paused} />
                     )}
                     {canControl && lot && position && !hasBids && (
@@ -677,7 +679,7 @@ export const CurrentAsk = ({ position, code }: { position: ConsolePosition; code
 export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: string; connected: boolean }) => {
     const showNames = useShowBidderNames();
     return (
-    <aside className="flex min-h-80 flex-1 flex-col rounded-[8px] bg-[#F4F4F4] p-3 lg:min-h-32">
+    <aside className="flex min-h-80 flex-1 flex-col rounded-[8px] bg-[#F4F4F4] p-3 lg:min-h-64">
         <div className="flex items-center justify-between px-1 pb-3">
             <p className="text-[13px] font-semibold text-[#414141]">Real-Time Bidding Log</p>
             <span
