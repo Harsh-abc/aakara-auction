@@ -65,9 +65,13 @@ export default function FloorBidDialog({
     // the paddle was picked by clicking a card (not typed): keep the whole list showing so the pick can be changed
     const [picked, setPicked] = useState(false);
     const [amount, setAmount] = useState(pickedAmount);
-    // open on the proxy holders, else the interested phone bidders, else everyone
+    // open on the proxies that can still bid (see isOutbid below), else the interested phone bidders, else everyone
     const defaultFilter = (): Filter =>
-        floorBidders.some((bidder) => bidder.proxyMax !== null)
+        floorBidders.some(
+            (bidder) =>
+                bidder.proxyMax !== null &&
+                (Number(bidder.proxyMax) >= Number(nextBid) || Boolean(leaderUuid && bidder.uuid === leaderUuid))
+        )
             ? "proxy"
             : floorBidders.some((bidder) => bidder.phoneInterest)
               ? "interested"
@@ -116,10 +120,13 @@ export default function FloorBidDialog({
 
     const query = paddle.trim().replace(/^#/, "").toLowerCase();
     const exact = floorBidders.find((bidder) => bidder.paddle.toLowerCase() === query) ?? null;
-    // a proxy is outbid only once the bidding has gone past its max — a proxy whose max equals the current bid
-    // still stands. Outbid proxies leave the Proxies tab and drop to the end of the All list.
+    // a proxy is outbid once its max can't reach the next ask — it can no longer bid. The only exception is the
+    // bidder already leading (at their max): their proxy still holds the lot. Outbid proxies leave the Proxies
+    // tab and drop to the end of the All list. Same rule as the console's "proxies outbid" toast.
     const isOutbid = (bidder: (typeof floorBidders)[number]) =>
-        bidder.proxyMax !== null && currentBid !== null && Number(bidder.proxyMax) < Number(currentBid);
+        bidder.proxyMax !== null &&
+        Number(bidder.proxyMax) < Number(nextBid) &&
+        !(leaderUuid && bidder.uuid === leaderUuid);
     const hasLiveProxy = (bidder: (typeof floorBidders)[number]) => bidder.proxyMax !== null && !isOutbid(bidder);
     const proxyCount = floorBidders.filter(hasLiveProxy).length;
     const interestedCount = floorBidders.filter((bidder) => bidder.phoneInterest).length;
