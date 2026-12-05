@@ -5,7 +5,6 @@ import {
     createHostTokenService,
     createViewerTokenService,
     getBansService,
-    getLiveUsersService,
     getOnAirService,
     getWatchAccessService,
     getWatchersService,
@@ -128,20 +127,6 @@ export const getOnAir = async (req, res) => {
         return res.status(200).json({ success: true, message: "On-air streams fetched", data });
     } catch (error) {
         return handleError(res, error, "Get on-air streams", "Failed to fetch live streams");
-    }
-};
-
-// -----------------------------------------------------------------
-// GET /api/live/live-users
-// Sales running now, their lot on the block and how many people are on their lot pages
-// -----------------------------------------------------------------
-
-export const getLiveUsers = async (req, res) => {
-    try {
-        const data = await getLiveUsersService();
-        return res.status(200).json({ success: true, message: "Live users fetched", data });
-    } catch (error) {
-        return handleError(res, error, "Get live users", "Failed to fetch live users");
     }
 };
 

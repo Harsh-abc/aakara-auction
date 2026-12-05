@@ -2,7 +2,6 @@ import { AccessToken } from "livekit-server-sdk";
 
 import prisma from "../libs/prisma.js";
 import { listWatcherTabs } from "../libs/liveWatchers.js";
-import { readViewerCounts } from "../libs/viewers.js";
 import { isDashboardRole } from "../libs/dashboardMfa.js";
 import { canSeeAuction, LIVE_ACCESS_MESSAGE, LIVE_ACCESS_RESTRICTED } from "../libs/liveAccess.js";
 import { serializeBigInt } from "../utils/serialize.js";
@@ -234,36 +233,6 @@ export const getOnAirService = async () => {
     return {
         configured: true,
         auctions: auctions.map((auction) => ({ ...auction, viewers: live.find((room) => room.uuid === auction.uuid)?.viewers ?? 0 })),
-    };
-};
-
-// =====================================================================
-// LIVE USERS — sales running now (LIVE / PAUSED), their lot on the block, and how
-// many people have the sale's lot pages open (the socket's viewer count in Redis,
-// not the video stream's). One small query and one Redis MGET — the navbar polls it.
-// =====================================================================
-
-export const getLiveUsersService = async () => {
-    const auctions = await prisma.auction.findMany({
-        where: { status: { in: ["LIVE", "PAUSED"] }, deletedAt: null },
-        select: {
-            uuid: true,
-            title: true,
-            status: true,
-            items: { where: { status: "ACTIVE" }, select: { itemNumber: true }, take: 1 },
-        },
-        orderBy: { startTime: "asc" },
-    });
-    const counts = await readViewerCounts(auctions.map((auction) => auction.uuid));
-
-    return {
-        auctions: auctions.map((auction) => ({
-            uuid: auction.uuid,
-            title: auction.title,
-            status: auction.status,
-            liveLot: auction.items[0]?.itemNumber ?? null,
-            viewers: counts.get(auction.uuid) ?? 0,
-        })),
     };
 };
 

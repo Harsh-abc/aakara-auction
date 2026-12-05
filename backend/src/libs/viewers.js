@@ -65,16 +65,6 @@ return { count, version, 1 }
 
 redis.defineCommand("viewerCount", { numberOfKeys: 2, lua: COUNT_LUA });
 
-/**
- * The last announced viewer count of each sale, in one Redis round trip — no recount.
- * A sale nobody has watched for KEY_TTL_SECONDS reads 0.
- */
-export const readViewerCounts = async (auctionUuids) => {
-    if (auctionUuids.length === 0) return new Map();
-    const values = await redis.mget(auctionUuids.map((auctionUuid) => keys.announced(auctionUuid)));
-    return new Map(auctionUuids.map((auctionUuid, index) => [auctionUuid, Number(values[index]?.split("|")[0]) || 0]));
-};
-
 const GUEST_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The handshake's guest id, if it's a well-formed one. */
