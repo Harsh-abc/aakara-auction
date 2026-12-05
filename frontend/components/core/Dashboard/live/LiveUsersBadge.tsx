@@ -8,7 +8,17 @@ import { canAccessPage } from "@/lib/constants/dashboardAccess"
 import { cn } from "@/lib/utils"
 import { getLiveUsers, type LiveUsers } from "@/services/operations/liveStream.api"
 
-import { describeFailure, WhoIsWatchingPanel } from "./WhoIsWatchingPanel"
+// the failure in words, from the HTTP status — so "why is this grey?" answers itself
+const describeFailure = (error: unknown) => {
+    const response = (error as { response?: { status?: number; data?: { message?: string } } })?.response
+    const status = response?.status
+    const serverMessage = response?.data?.message
+    if (!response) return "No answer from the backend — it isn't running or can't be reached."
+    if (status === 404) return "404 — the backend is running older code without this feature. Deploy / restart the backend."
+    if (status === 401) return "401 — your session expired. Sign in again."
+    if (status === 403) return `403 — ${serverMessage ?? "your role or authenticator check doesn't allow this"}.`
+    return `${status} — ${serverMessage ?? "the backend hit an error"}. Check the backend logs.`
+}
 
 // once a minute: the count is read from Redis (no recount), but there's no need to hammer it —
 // the console itself gets bids over the socket, this badge is only a glance
@@ -24,8 +34,6 @@ export function LiveUsersBadge() {
     const [auctions, setAuctions] = useState<LiveUsers["auctions"]>([])
     // the last fetch failed (e.g. the backend is down or not yet updated) — shown, not hidden
     const [failed, setFailed] = useState<string | null>(null)
-    // who's watching carries names, contacts and pages — only roles that see bidder names (not auctioneer / operations)
-    const canSeeWho = role === "SUPER_ADMIN" || role === "ADMIN"
 
     useEffect(() => {
         if (!token) return
@@ -114,7 +122,7 @@ export function LiveUsersBadge() {
     )
 
     const className = "flex h-8 items-stretch text-[13px]"
-    const badge = canAccessPage(CONSOLE_URL, role) ? (
+    return canAccessPage(CONSOLE_URL, role) ? (
         <Link href={CONSOLE_URL} title={title} className={cn(className, "transition-opacity hover:opacity-85")}>
             {content}
         </Link>
@@ -122,14 +130,5 @@ export function LiveUsersBadge() {
         <span title={title} className={className}>
             {content}
         </span>
-    )
-
-    if (!canSeeWho) return badge
-
-    return (
-        <div className="flex items-center gap-1.5">
-            {badge}
-            <WhoIsWatchingPanel />
-        </div>
     )
 }

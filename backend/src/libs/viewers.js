@@ -28,13 +28,7 @@ export const VIEWERS_EVENT = "auction:viewers";
 const keys = {
     tabs: (auctionUuid) => `viewers:${auctionUuid}`,
     announced: (auctionUuid) => `viewers:${auctionUuid}:n`,
-    // HASH "{viewer}#{socketId}" → the page path that tab is on (the dashboard's "who's watching" sheet)
-    pages: (auctionUuid) => `viewers:${auctionUuid}:pages`,
 };
-
-/** A storefront path the tab reported, or null — only a plain path, kept short. */
-export const readPagePath = (value) =>
-    typeof value === "string" && /^\/[\w\-./%~]*$/.test(value) && value.length <= 300 ? value : null;
 
 // KEYS: 1 tabs zset, 2 announced
 // ARGV: 1 drop tabs last seen before (ms), 2 key ttl (s)
@@ -79,37 +73,6 @@ export const readViewerCounts = async (auctionUuids) => {
     if (auctionUuids.length === 0) return new Map();
     const values = await redis.mget(auctionUuids.map((auctionUuid) => keys.announced(auctionUuid)));
     return new Map(auctionUuids.map((auctionUuid, index) => [auctionUuid, Number(values[index]?.split("|")[0]) || 0]));
-};
-
-/**
- * Who has the sale's lot pages open right now, one entry per person (account, guest browser or
- * bare connection): { kind: "user" | "guest" | "socket", id, tabs, lastSeen (ms) }. Stale tabs are skipped.
- */
-export const listViewers = async (auctionUuid) => {
-    const [raw, pageByTab] = await Promise.all([
-        redis.zrangebyscore(keys.tabs(auctionUuid), Date.now() - STALE_MS, "+inf", "WITHSCORES"),
-        redis.hgetall(keys.pages(auctionUuid)),
-    ]);
-    const people = new Map();
-    for (let index = 0; index < raw.length; index += 2) {
-        const tab = raw[index];
-        const seenAt = Number(raw[index + 1]);
-        const viewer = tab.includes("#") ? tab.slice(0, tab.lastIndexOf("#")) : tab;
-        const [prefix, ...rest] = viewer.split(":");
-        const entry = people.get(viewer) ?? {
-            kind: prefix === "u" ? "user" : prefix === "g" ? "guest" : "socket",
-            id: rest.join(":"),
-            tabs: 0,
-            lastSeen: 0,
-            pages: [],
-        };
-        entry.tabs += 1;
-        entry.lastSeen = Math.max(entry.lastSeen, seenAt);
-        const page = pageByTab?.[tab];
-        if (page && !entry.pages.includes(page)) entry.pages.push(page);
-        people.set(viewer, entry);
-    }
-    return [...people.values()];
 };
 
 const GUEST_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -177,14 +140,6 @@ export const startViewerTracking = (io, roomOf) => {
     const stamp = (pipeline, auctionUuid, socket, now) => {
         pipeline.zadd(keys.tabs(auctionUuid), now, tabOf(socket));
         pipeline.expire(keys.tabs(auctionUuid), KEY_TTL_SECONDS);
-        pipeline.expire(keys.pages(auctionUuid), KEY_TTL_SECONDS);
-    };
-
-    const savePage = (pipeline, auctionUuid, socket, page) => {
-        const path = readPagePath(page);
-        if (!path) return;
-        pipeline.hset(keys.pages(auctionUuid), tabOf(socket), path);
-        pipeline.expire(keys.pages(auctionUuid), KEY_TTL_SECONDS);
     };
 
     // re-stamp every tab this instance holds, then recount the sales they're watching
@@ -208,31 +163,18 @@ export const startViewerTracking = (io, roomOf) => {
 
     const forget = async (socket, auctionUuid) => {
         watchedBy(socket).delete(auctionUuid);
-        await redis
-            .pipeline()
-            .zrem(keys.tabs(auctionUuid), tabOf(socket))
-            .hdel(keys.pages(auctionUuid), tabOf(socket))
-            .exec();
+        await redis.zrem(keys.tabs(auctionUuid), tabOf(socket));
         scheduleRecount(auctionUuid);
     };
 
     return {
-        /** A tab opened the sale's live room; `page` is the path it's on. */
-        join: async (socket, auctionUuid, page) => {
+        /** A tab opened the sale's live room. */
+        join: async (socket, auctionUuid) => {
             watchedBy(socket).add(auctionUuid);
             const pipeline = redis.pipeline();
             stamp(pipeline, auctionUuid, socket, Date.now());
-            savePage(pipeline, auctionUuid, socket, page);
             await pipeline.exec();
             scheduleRecount(auctionUuid, socket);
-        },
-
-        /** A tab in the sale moved to another page (e.g. the next lot). */
-        page: async (socket, auctionUuid, page) => {
-            if (!watchedBy(socket).has(auctionUuid)) return;
-            const pipeline = redis.pipeline();
-            savePage(pipeline, auctionUuid, socket, page);
-            await pipeline.exec();
         },
 
         /** A tab left the sale's live room. */

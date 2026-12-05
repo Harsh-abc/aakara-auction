@@ -1,6 +1,6 @@
 import express from "express";
 
-import { announceOnAir, exportLiveUsers, getBans, getHostToken, getLiveUsers, getLiveUsersDetail, getOnAir, getViewerToken, getWatchAccess, getWatchers, livekitWebhook, removeViewer, unbanViewer } from "../controllers/liveStream.controller.js";
+import { announceOnAir, getBans, getHostToken, getLiveUsers, getOnAir, getViewerToken, getWatchAccess, getWatchers, livekitWebhook, removeViewer, unbanViewer } from "../controllers/liveStream.controller.js";
 import { authenticate, optionalAuthenticate } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/rbac.middleware.js";
 import { STAFF_ROLES } from "../libs/socket.js";
@@ -18,10 +18,6 @@ liveStreamRouter.post("/webhook", express.text({ type: () => true, limit: "1mb" 
 liveStreamRouter.get("/on-air", authenticate, requireRole(...STAFF_ROLES), getOnAir);
 // navbar live users badge — who's on the live sales' lot pages (polled once a minute)
 liveStreamRouter.get("/live-users", authenticate, requireRole(...STAFF_ROLES), getLiveUsers);
-// ...and the sheet of who they are — names and contacts, so not for the auctioneer / operations,
-// who work by paddle only (mirrors canSeeBidderNames on the frontend)
-liveStreamRouter.get("/live-users/detail", authenticate, requireRole("SUPER_ADMIN", "ADMIN"), getLiveUsersDetail);
-liveStreamRouter.get("/live-users/export", authenticate, requireRole("SUPER_ADMIN", "ADMIN"), exportLiveUsers);
 
 // VIEWERS — the live room and its stream are for eligible bidders (and staff) only.
 // optionalAuthenticate so a guest gets a clear "sign in" answer rather than a bare 401

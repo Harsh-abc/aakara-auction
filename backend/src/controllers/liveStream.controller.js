@@ -4,9 +4,7 @@ import {
     announceOnAirService,
     createHostTokenService,
     createViewerTokenService,
-    exportLiveUsersService,
     getBansService,
-    getLiveUsersDetailService,
     getLiveUsersService,
     getOnAirService,
     getWatchAccessService,
@@ -144,38 +142,6 @@ export const getLiveUsers = async (req, res) => {
         return res.status(200).json({ success: true, message: "Live users fetched", data });
     } catch (error) {
         return handleError(res, error, "Get live users", "Failed to fetch live users");
-    }
-};
-
-// -----------------------------------------------------------------
-// GET /api/live/live-users/detail
-// Who's on the live sales' lot pages: names, paddles and the page URLs they have open
-// -----------------------------------------------------------------
-
-export const getLiveUsersDetail = async (req, res) => {
-    try {
-        const data = await getLiveUsersDetailService();
-        return res.status(200).json({ success: true, message: "Live users fetched", data });
-    } catch (error) {
-        return handleError(res, error, "Get live users detail", "Failed to fetch who's watching");
-    }
-};
-
-// -----------------------------------------------------------------
-// GET /api/live/live-users/export
-// Excel sheet (CSV) of who's on the live sales' lot pages right now
-// -----------------------------------------------------------------
-
-export const exportLiveUsers = async (req, res) => {
-    try {
-        const { csv } = await exportLiveUsersService();
-        const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-");
-        res.set("Content-Type", "text/csv; charset=utf-8");
-        res.set("Content-Disposition", `attachment; filename="live-users-${stamp}.csv"`);
-        res.set("Cache-Control", "no-store");
-        return res.status(200).send(csv);
-    } catch (error) {
-        return handleError(res, error, "Export live users", "Failed to export who's watching");
     }
 };
 
