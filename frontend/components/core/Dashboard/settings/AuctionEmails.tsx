@@ -83,10 +83,49 @@ const MERGE_TAGS: MergeTag[] = [
     { token: "paddle", label: "Paddle number", description: "their paddle for this auction" },
     { token: "auction", label: "Auction name" },
     { token: "auctionDate", label: "Auction date", description: "e.g. 12 December 2026" },
+    { token: "auctionDay", label: "Auction weekday", description: "e.g. Tuesday" },
+    { token: "auctionTime", label: "Auction start time", description: "e.g. 7:30 PM IST" },
     { token: "auctionLink", label: "Auction link", description: "the auction's page on the website" },
 ]
 
-const EMPTY_DRAFT: AuctionEmailDraft = { subject: "", heading: "", message: "", greeting: true }
+const SITE_URL = "https://auction.akaraart.com/"
+
+// the "24 hours to go" reminder — pre-filled so it only needs a check before sending; the
+// {{tags}} take the picked auction's name, date and start time
+const DEFAULT_MESSAGE = [
+    "<p>Dear Patron,</p>",
+    "<p>The {{auction}} goes live online in 24 hours. We look forward to your participation in the auction tomorrow evening.</p>",
+    "<h3>Auction Details</h3>",
+    "<ul>",
+    "<li><p><strong>Date:</strong> {{auctionDay}}, {{auctionDate}}</p></li>",
+    "<li><p><strong>Time:</strong> {{auctionTime}} onwards</p></li>",
+    "<li><p><strong>Format:</strong> Online Auction</p></li>",
+    "</ul>",
+    "<h3>How the Auction Works</h3>",
+    "<p>The auction will follow a sequential, lot-by-lot format, with only one lot open for bidding at a time. Once bidding on a lot concludes and the lot is closed, the next lot will open for bidding.</p>",
+    "<p>The auction will be accompanied by a live video stream of the auctioneer, who will introduce each lot and oversee the bidding process.</p>",
+    "<h3>Important: Registration and Bidding</h3>",
+    "<p>Only registered users will be able to view the live auction.</p>",
+    "<p>To participate in online bidding, you must have completed your registration and submitted the required KYC documents in advance.</p>",
+    "<p>Once your KYC has been verified and your registration completed, you must also click on <strong>'Register to Bid'</strong> on the auction page to receive your paddle number and activate bidding.</p>",
+    "<p>You may sign up during the auction to view the sale; however, you will not be eligible to bid unless your registration and KYC verification have been completed beforehand.</p>",
+    "<p>Proxy bidding will close 24 hours before the auction begins. No further proxy bids will be accepted once the sale goes live.</p>",
+    "<p>If you have not yet completed your registration and KYC, we strongly recommend doing so before the auction begins to ensure that you are ready to participate.</p>",
+    "<h3>Need Assistance During the Auction?</h3>",
+    "<p>Should you require any technical assistance during the auction or wish to participate by telephone (subject to availability), please contact us on the numbers below. Our team will do its best to assist and accommodate your request, subject to availability.</p>",
+    "<p>Sachin <a href=\"tel:+919619100541\">+91 96191 00541</a><br>Rupal <a href=\"tel:+919082692799\">+91 90826 92799</a></p>",
+    `<p><strong><a href="${SITE_URL}">VIEW AUCTION &amp; REGISTER TO BID</a></strong></p>`,
+    "<p>We look forward to your participation.</p>",
+    "<p>Warm regards,<br>Team Akara Auctions</p>",
+].join("")
+
+const DEFAULT_DRAFT: AuctionEmailDraft = {
+    subject: "24 Hours to Go | {{auction}} – {{auctionDate}}",
+    heading: "24 Hours to Go",
+    message: DEFAULT_MESSAGE,
+    // the message opens with "Dear Patron," itself
+    greeting: false,
+}
 
 const personLabel = (p: AuctionEmailRecipient) => p.name || p.username || p.email
 
@@ -112,7 +151,7 @@ export function AuctionEmails() {
     const [error, setError] = useState<string | null>(null)
     const [selectedUuid, setSelectedUuid] = useState<string | null>(null)
     // kept while switching auctions, so a half-written message isn't lost
-    const [draft, setDraft] = useState<AuctionEmailDraft>(EMPTY_DRAFT)
+    const [draft, setDraft] = useState<AuctionEmailDraft>(DEFAULT_DRAFT)
 
     useEffect(() => {
         if (!token) return
@@ -225,8 +264,8 @@ function AuctionComposer({
             .then((data) => {
                 if (cancelled) return
                 setRecipients(data.recipients)
-                // approved bidders are the usual audience — picked to start with
-                setPicked(new Set(data.recipients.filter((r) => r.status === "APPROVED").map((r) => r.uuid)))
+                // everyone registered is picked to start with — the reminder goes to all of them
+                setPicked(new Set(data.recipients.map((r) => r.uuid)))
             })
             .catch((err) => !cancelled && setError(getErrorMessage(err)))
         return () => {
@@ -378,7 +417,7 @@ function AuctionComposer({
                 <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                     <div>
                         <h3 className="text-[15px] font-semibold text-slate-900">Registered bidders</h3>
-                        <p className="text-[12px] text-[#62666F]">Approved bidders are picked to start with. Banned registrations never get these emails.</p>
+                        <p className="text-[12px] text-[#62666F]">Everyone is picked to start with. Banned registrations never get these emails.</p>
                     </div>
                     {recipients && (
                         <span className="font-mono text-[12px] text-[#8A8D94]">

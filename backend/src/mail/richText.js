@@ -111,7 +111,7 @@ export const emailSafeHtml = (html) => {
 
 // ── merge tags ───────────────────────────────────────
 // the dashboard's "Insert field" menu lists these (frontend AuctionEmails.tsx MERGE_TAGS)
-export const MERGE_TAGS = ["name", "firstName", "paddle", "auction", "auctionDate", "auctionLink"];
+export const MERGE_TAGS = ["name", "firstName", "paddle", "auction", "auctionDate", "auctionDay", "auctionTime", "auctionLink"];
 
 /** Replaces {{tag}} with the bidder's values (escaped); unknown tags are left as typed. */
 export const fillMergeTags = (html, values) =>

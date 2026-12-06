@@ -33,7 +33,17 @@ const personName = (user) =>
 const formatDate = (date) =>
     date ? new Date(date).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric" }) : "";
 
-const findAuction = async (auctionUuid) => {
+const formatWeekday = (date) => (date ? new Date(date).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long" }) : "");
+
+// e.g. "7:30 PM IST"
+const formatTime = (date) =>
+    date
+        ? `${new Date(date)
+              .toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true })
+              .toUpperCase()} IST`
+        : "";
+
+const findAuction =async (auctionUuid) => {
     const auction = await prisma.auction.findFirst({
         where: { uuid: auctionUuid, deletedAt: null },
         select: { id: true, uuid: true, title: true, status: true, startTime: true },
@@ -164,6 +174,8 @@ const mergeValues = (auction, user, paddleNumber) => ({
     paddle: paddleNumber ? String(paddleNumber) : "",
     auction: auction.title,
     auctionDate: formatDate(auction.startTime),
+    auctionDay: formatWeekday(auction.startTime),
+    auctionTime: formatTime(auction.startTime),
     auctionLink: auctionPageUrl(process.env.FRONTEND_URL, auction.uuid),
 });
 
