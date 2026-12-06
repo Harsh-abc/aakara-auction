@@ -84,6 +84,8 @@ export const emailLayout = ({
     preheader = PREHEADER,
     eyebrow = "The Fine Art Sale &middot; December 2026",
     banner = true,
+    // false: no "Warm regards, AKARA AUCTIONS" (e.g. the auction emails, whose message signs off itself)
+    signOff = true,
 }) => {
     const bannerUrl = `cid:${BANNER_FILENAME}`;
     const socialLinks = [link(WEBSITE_URL, "akaraart.com"), INSTAGRAM_URL && link(INSTAGRAM_URL, "Instagram")]
@@ -144,7 +146,7 @@ export const emailLayout = ({
 
                         ${content}
 
-                        <!-- Sign-off -->
+                        ${signOff ? `<!-- Sign-off -->
                         <tr>
                             <td style="padding: 0 48px 40px 48px;">
                                 <p style="margin:0; font-size: 14px; line-height: 22px; color:#555555;">
@@ -152,7 +154,7 @@ export const emailLayout = ({
                                     <span style="color:#1a1a1a; letter-spacing: 1.5px;">AKARA AUCTIONS</span>
                                 </p>
                             </td>
-                        </tr>
+                        </tr>` : ""}
 
                         <!-- Divider -->
                         <tr>
@@ -196,9 +198,8 @@ export const emailLayout = ({
     `;
 };
 
-export const textFooter = (site, registrantNotice = true) => [
-    "Warm regards,",
-    "AKARA AUCTIONS",
+export const textFooter = (site, registrantNotice = true, signOff = true) => [
+    ...(signOff ? ["Warm regards,", "AKARA AUCTIONS"] : []),
     GALLERY_ADDRESS,
     `${PHONE} | ${AUCTION_EMAIL}`,
     [WEBSITE_URL, INSTAGRAM_URL].filter(Boolean).join(" | "),

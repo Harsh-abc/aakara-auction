@@ -133,7 +133,7 @@ const DEFAULT_MESSAGE = [
     "<p>If you have not yet completed your registration and KYC, we strongly recommend doing so before the auction begins to ensure that you are ready to participate.</p>",
     "<h3>Need Assistance During the Auction?</h3>",
     "<p>Should you require any technical assistance during the auction or wish to participate by telephone (subject to availability), please contact us on the numbers below. Our team will do its best to assist and accommodate your request, subject to availability.</p>",
-    "<p>Sachin <a href=\"tel:+919619100541\">+91 96191 00541</a><br>Rupal <a href=\"tel:+919082692799\">+91 90826 92799</a></p>",
+    "<p>Sachin <a href=\"tel:+919619100541\">+91 96191 00541</a><br>Rupal <a href=\"tel:+919082692799\">+91 90826 92799</a><br>Akara <a href=\"tel:+919820941300\">+91 98209 41300</a></p>",
     `<p><strong><a href="${SITE_URL}">VIEW AUCTION &amp; REGISTER TO BID</a></strong></p>`,
     "<p>We look forward to your participation.</p>",
     "<p>Warm regards,<br>Team Akara Auctions</p>",

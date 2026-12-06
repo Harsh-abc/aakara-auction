@@ -37,7 +37,6 @@ export const auctionMessageTemplate = ({
 }) => {
     const site = siteBase(siteUrl);
     const hello = userName ? `Dear ${escapeHtml(userName)},` : "Dear Collector,";
-    const saleLine = [auctionTitle, auctionDate].filter(Boolean).map(escapeHtml).join(" &middot; ");
     const preheader = escapeHtml(messageText.replace(/\s+/g, " ").trim().slice(0, 140) || `A message about ${auctionTitle}`);
 
     const content = `
@@ -48,21 +47,6 @@ export const auctionMessageTemplate = ({
                                 ${messageHtml}
                             </td>
                         </tr>
-
-                        ${saleLine ? `<!-- The sale -->
-                        <tr>
-                            <td style="padding: 8px 48px 0 48px;">
-                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#fbeedc;">
-                                    <tr>
-                                        <td style="padding: 16px 24px;">
-                                            <p style="margin:0 0 4px 0; font-size: 11px; letter-spacing: 1.5px; color:#999999; text-transform: uppercase;">Auction</p>
-                                            <p style="margin:0; font-size: 14px; line-height: 22px; color:#1a1a1a;">${saleLine}</p>
-                                            ${paddleNumber ? `<p style="margin:8px 0 0 0; font-size: 13px; line-height: 20px; color:#555555;">Your paddle number: <span style="color:#1a1a1a;">${escapeHtml(paddleNumber)}</span></p>` : ""}
-                                        </td>
-                                    </tr>
-                                </table>
-                            </td>
-                        </tr>` : ""}
 
                         ${connectivityNoticeRow()}
 
@@ -90,6 +74,8 @@ export const auctionMessageTemplate = ({
         preheader,
         eyebrow: auctionTitle ? escapeHtml(auctionTitle) : undefined,
         content,
+        // the message itself ends with its own sign-off
+        signOff: false,
     });
 };
 
@@ -109,14 +95,12 @@ export const auctionMessageText = ({
         ...(greeting ? [userName ? `Dear ${userName},` : "Dear Collector,", ""] : []),
         messageText,
         "",
-        ...(auctionTitle ? [`Auction: ${[auctionTitle, auctionDate].filter(Boolean).join(" · ")}`] : []),
-        ...(paddleNumber ? [`Your paddle number: ${paddleNumber}`] : []),
         `View the auction: ${auctionPageUrl(site, auctionUuid)}`,
         "",
         ...connectivityNoticeText(),
         "",
         `If you have any questions or require assistance, please contact us at ${AUCTION_EMAIL}`,
         "",
-        ...textFooter(site),
+        ...textFooter(site, true, false),
     ].join("\n");
 };
