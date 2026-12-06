@@ -13,7 +13,11 @@ export type AuctionEmailAuction = {
     approvedCount: number
 }
 
-export type RecipientStatus = "APPROVED" | "PENDING" | "REJECTED"
+/** NOT_REGISTERED: a site user (audience "all") who hasn't registered for this auction */
+export type RecipientStatus = "APPROVED" | "PENDING" | "REJECTED" | "NOT_REGISTERED"
+
+/** registered: the bidders registered for the auction; all: every bidder account on the site */
+export type AuctionEmailAudience = "registered" | "all"
 
 export type AuctionEmailRecipient = {
     uuid: string
@@ -23,13 +27,15 @@ export type AuctionEmailRecipient = {
     emailVerified: boolean
     name: string | null
     avatarUrl: string | null
-    paddleNumber: string
+    /** null for someone not registered for this auction */
+    paddleNumber: string | null
     status: RecipientStatus
     registeredAt: string
 }
 
 export type AuctionEmailRecipientList = {
     auction: Pick<AuctionEmailAuction, "uuid" | "title" | "status" | "startTime">
+    audience: AuctionEmailAudience
     recipients: AuctionEmailRecipient[]
 }
 

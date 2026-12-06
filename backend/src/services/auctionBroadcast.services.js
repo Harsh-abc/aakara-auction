@@ -1,4 +1,5 @@
 import prisma from "../libs/prisma.js";
+import { DASHBOARD_ROLES } from "../libs/dashboardMfa.js";
 import { LIVE_STATUSES } from "../libs/liveAccess.js";
 import { LOGO_INLINE_IMAGE } from "../mail/logo.js";
 import { emailSafeHtml, fillMergeTags, htmlToText, isEmptyRichText } from "../mail/richText.js";
@@ -19,9 +20,9 @@ const httpError = (message, statusCode = 400) => Object.assign(new Error(message
 // banned registrations never get auction messages
 const SENDABLE_PARTICIPANT_STATUSES = ["APPROVED", "PENDING", "REJECTED"];
 
-export const MAX_RECIPIENTS_PER_SEND = 2000;
+export const MAX_RECIPIENTS_PER_SEND = 10000;
 // emails in flight at once — keeps Mailgun happy and the request reasonably quick
-const SEND_CONCURRENCY = 5;
+const SEND_CONCURRENCY = 10;
 
 const MAIL_OPTIONS = { fromName: "AKARA AUCTIONS", replyTo: AUCTION_EMAIL, inline: REGISTRATION_INLINE_IMAGES };
 
@@ -58,6 +59,35 @@ const sendableWhere = (auctionId) => ({
     status: { in: SENDABLE_PARTICIPANT_STATUSES },
     user: { deletedAt: null },
 });
+
+// audience "all": every user on the site, registered for the auction or not — bidders who
+// signed up, every account an admin created (whatever its role) and everyone registered for
+// this auction; other staff, banned / deactivated accounts and anyone banned from this
+// auction left out
+const UNSENDABLE_USER_STATUSES = ["BANNED", "DEACTIVATED"];
+const allUsersWhere = (auctionId) => ({
+    deletedAt: null,
+    status: { notIn: UNSENDABLE_USER_STATUSES },
+    OR: [
+        { role: { name: { notIn: DASHBOARD_ROLES } } },
+        { createdById: { not: null } },
+        { auctionParticipations: { some: { auctionId, status: { in: SENDABLE_PARTICIPANT_STATUSES } } } },
+    ],
+    auctionParticipations: { none: { auctionId, status: "BANNED" } },
+});
+
+// a user's registration for this auction, if any
+const participationSelect = (auctionId) => ({
+    where: { auctionId },
+    take: 1,
+    select: { paddleNumber: true, status: true, registeredAt: true },
+});
+
+const recipientStatusWhere = (auctionId, status) => {
+    if (!status) return {};
+    if (status === "NOT_REGISTERED") return { auctionParticipations: { none: { auctionId } } };
+    return { auctionParticipations: { some: { auctionId, status } } };
+};
 
 // =====================================================================
 // READS
@@ -110,9 +140,51 @@ export const listBroadcastAuctionsService = async () => {
     );
 };
 
-/** The bidders registered for one auction (banned registrations left out), matching `search` / `status`. */
-export const listBroadcastRecipientsService = async ({ auctionUuid, search, status }) => {
+/** Every bidder account (audience "all"), with their registration for this auction if they have one. */
+const listAllUserRecipients = async (auction, { search, status }) => {
+    const users = await prisma.user.findMany({
+        where: {
+            AND: [allUsersWhere(auction.id), searchWhere(search), recipientStatusWhere(auction.id, status)],
+        },
+        orderBy: [{ createdAt: "asc" }],
+        select: {
+            uuid: true,
+            username: true,
+            email: true,
+            phone: true,
+            emailVerified: true,
+            createdAt: true,
+            profile: PROFILE_SELECT,
+            auctionParticipations: participationSelect(auction.id),
+        },
+    });
+    return users.map(({ auctionParticipations, createdAt, profile, ...user }) => {
+        const participant = auctionParticipations[0];
+        return {
+            ...user,
+            name: personName({ ...user, profile }) || null,
+            avatarUrl: profile?.avatarUrl ?? null,
+            paddleNumber: participant?.paddleNumber ?? null,
+            status: participant?.status ?? "NOT_REGISTERED",
+            registeredAt: participant?.registeredAt ?? createdAt,
+        };
+    });
+};
+
+/**
+ * The people who can get an email about one auction, matching `search` / `status`:
+ * audience "registered" — the bidders registered for it (banned registrations left out);
+ * audience "all" — every bidder account on the site.
+ */
+export const listBroadcastRecipientsService = async ({ auctionUuid, search, status, audience = "registered" }) => {
     const auction = await findAuction(auctionUuid);
+    const auctionInfo = { uuid: auction.uuid, title: auction.title, status: auction.status, startTime: auction.startTime };
+
+    if (audience === "all") {
+        return serializeBigInt({ auction: auctionInfo, audience, recipients: await listAllUserRecipients(auction, { search, status }) });
+    }
+    if (status === "NOT_REGISTERED") return serializeBigInt({ auction: auctionInfo, audience, recipients: [] });
+
     const rows = await prisma.auctionParticipant.findMany({
         where: {
             ...sendableWhere(auction.id),
@@ -129,7 +201,8 @@ export const listBroadcastRecipientsService = async ({ auctionUuid, search, stat
     });
 
     return serializeBigInt({
-        auction: { uuid: auction.uuid, title: auction.title, status: auction.status, startTime: auction.startTime },
+        auction: auctionInfo,
+        audience,
         recipients: rows.map(({ user, ...participant }) => ({
             uuid: user.uuid,
             username: user.username,
@@ -159,6 +232,31 @@ const runPool = async (items, limit, task) => {
         }
     };
     await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+};
+
+const RECIPIENT_USER_SELECT = { uuid: true, email: true, username: true, profile: PROFILE_SELECT };
+
+/**
+ * The picked people who can get this auction's email, as { paddleNumber, user } — for audience
+ * "all" any bidder account (paddle only if they've registered), else only registered bidders.
+ * `limit` caps how many are read (the preview needs one).
+ */
+const findRecipients = async (auction, uuids, audience, limit) => {
+    if (audience === "all") {
+        const users = await prisma.user.findMany({
+            where: { AND: [allUsersWhere(auction.id), uuids ? { uuid: { in: uuids } } : {}] },
+            orderBy: { createdAt: "asc" },
+            ...(limit ? { take: limit } : {}),
+            select: { ...RECIPIENT_USER_SELECT, auctionParticipations: participationSelect(auction.id) },
+        });
+        return users.map(({ auctionParticipations, ...user }) => ({ paddleNumber: auctionParticipations[0]?.paddleNumber ?? "", user }));
+    }
+    return prisma.auctionParticipant.findMany({
+        where: { ...sendableWhere(auction.id), ...(uuids ? { user: { deletedAt: null, uuid: { in: uuids } } } : {}) },
+        orderBy: { registeredAt: "asc" },
+        ...(limit ? { take: limit } : {}),
+        select: { paddleNumber: true, user: { select: RECIPIENT_USER_SELECT } },
+    });
 };
 
 // the editor's HTML, cleaned once per send (mail/richText.js) — per bidder only the merge tags change
@@ -212,15 +310,11 @@ const withDataImages = (html) =>
  * The email exactly as one bidder would get it — the first of `userUuids` registered for the
  * auction, else the first registered bidder, else the super admin previewing it.
  */
-export const previewAuctionMessageService = async ({ auctionUuid, subject, heading, message, greeting, userUuids, actorId }) => {
+export const previewAuctionMessageService = async ({ auctionUuid, subject, heading, message, greeting, userUuids, audience, actorId }) => {
     const auction = await findAuction(auctionUuid);
     const safeHtml = prepareMessage(message);
 
-    const participant = await prisma.auctionParticipant.findFirst({
-        where: { ...sendableWhere(auction.id), ...(userUuids?.length ? { user: { deletedAt: null, uuid: { in: userUuids } } } : {}) },
-        orderBy: { registeredAt: "asc" },
-        select: { paddleNumber: true, user: { select: { email: true, username: true, profile: PROFILE_SELECT } } },
-    });
+    const [participant] = await findRecipients(auction, userUuids?.length ? userUuids : null, audience, 1);
     const user =
         participant?.user ??
         (await prisma.user.findUnique({ where: { id: BigInt(actorId) }, select: { email: true, username: true, profile: PROFILE_SELECT } }));
@@ -230,7 +324,7 @@ export const previewAuctionMessageService = async ({ auctionUuid, subject, headi
         subject: mail.subject,
         html: withDataImages(mail.html),
         text: mail.text,
-        previewFor: { name: personName(user) || null, email: user?.email ?? null, paddleNumber: participant?.paddleNumber ?? null },
+        previewFor: { name: personName(user) || null, email: user?.email ?? null, paddleNumber: participant?.paddleNumber || null },
     };
 };
 
@@ -238,7 +332,7 @@ export const previewAuctionMessageService = async ({ auctionUuid, subject, headi
  * Sends the message to the picked bidders of the auction (one email each, no CC).
  * `test: true` sends a single copy to the super admin who is writing it instead.
  */
-export const sendAuctionMessageService = async ({ auctionUuid, subject, heading, message, greeting, userUuids, test, actorId }) => {
+export const sendAuctionMessageService = async ({ auctionUuid, subject, heading, message, greeting, userUuids, audience, test, actorId }) => {
     const auction = await findAuction(auctionUuid);
     const safeHtml = prepareMessage(message);
 
@@ -255,19 +349,16 @@ export const sendAuctionMessageService = async ({ auctionUuid, subject, heading,
 
     const uuids = [...new Set(userUuids ?? [])];
     if (!uuids.length) throw httpError("Pick at least one bidder");
-    if (uuids.length > MAX_RECIPIENTS_PER_SEND) throw httpError(`Send to at most ${MAX_RECIPIENTS_PER_SEND} bidders at a time`);
+    if (uuids.length > MAX_RECIPIENTS_PER_SEND) throw httpError(`Send to at most ${MAX_RECIPIENTS_PER_SEND} people at a time`);
 
-    const participants = await prisma.auctionParticipant.findMany({
-        where: { ...sendableWhere(auction.id), user: { deletedAt: null, uuid: { in: uuids } } },
-        select: {
-            paddleNumber: true,
-            user: { select: { uuid: true, email: true, username: true, profile: PROFILE_SELECT } },
-        },
-    });
+    const participants = await findRecipients(auction, uuids, audience);
     if (participants.length !== uuids.length) {
         const missing = uuids.length - participants.length;
+        const who = audience === "all" ? (missing === 1 ? "person" : "people") : missing === 1 ? "bidder" : "bidders";
         throw httpError(
-            `${missing} of the selected ${missing === 1 ? "bidder isn't" : "bidders aren't"} registered for this auction (or can't be emailed) — reload the list and try again`
+            audience === "all"
+                ? `${missing} of the selected ${who} can't be emailed any more — reload the list and try again`
+                : `${missing} of the selected ${who} ${missing === 1 ? "isn't" : "aren't"} registered for this auction (or can't be emailed) — reload the list and try again`
         );
     }
 
@@ -287,6 +378,6 @@ export const sendAuctionMessageService = async ({ auctionUuid, subject, heading,
         }
     });
 
-    console.info(`[auction-email] "${subject}" for auction ${auction.uuid}: ${sent} sent, ${failed.length} failed`);
-    return { auction: { uuid: auction.uuid, title: auction.title }, test: false, sent, failed };
+    console.info(`[auction-email] "${subject}" for auction ${auction.uuid} (${audience}): ${sent} sent, ${failed.length} failed`);
+    return { auction: { uuid: auction.uuid, title: auction.title }, test: false, audience, sent, failed };
 };

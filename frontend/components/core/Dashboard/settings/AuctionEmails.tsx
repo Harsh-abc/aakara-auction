@@ -23,6 +23,7 @@ import { useAppSelector } from "@/hooks/redux"
 import { getErrorMessage } from "@/lib/apiError"
 import { AUCTION_STATUS_LABELS } from "@/lib/constants/auctionStatus"
 import type {
+    AuctionEmailAudience,
     AuctionEmailAuction,
     AuctionEmailDraft,
     AuctionEmailPreview,
@@ -62,8 +63,13 @@ const STATUS_TONES: Record<string, PillTone> = {
     CANCELLED: "slate",
 }
 
-const RECIPIENT_TONES: Record<RecipientStatus, PillTone> = { APPROVED: "green", PENDING: "amber", REJECTED: "red" }
-const RECIPIENT_LABELS: Record<RecipientStatus, string> = { APPROVED: "Approved", PENDING: "Pending", REJECTED: "Rejected" }
+const RECIPIENT_TONES: Record<RecipientStatus, PillTone> = { APPROVED: "green", PENDING: "amber", REJECTED: "red", NOT_REGISTERED: "slate" }
+const RECIPIENT_LABELS: Record<RecipientStatus, string> = {
+    APPROVED: "Approved",
+    PENDING: "Pending",
+    REJECTED: "Rejected",
+    NOT_REGISTERED: "Not registered",
+}
 
 type StatusFilter = "ALL" | RecipientStatus
 const FILTERS: { value: StatusFilter; label: string }[] = [
@@ -71,6 +77,20 @@ const FILTERS: { value: StatusFilter; label: string }[] = [
     { value: "APPROVED", label: "Approved" },
     { value: "PENDING", label: "Pending" },
     { value: "REJECTED", label: "Rejected" },
+    { value: "NOT_REGISTERED", label: "Not registered" },
+]
+
+const AUDIENCES: { value: AuctionEmailAudience; label: string; hint: string }[] = [
+    {
+        value: "all",
+        label: "All users",
+        hint: "Every user on the website, registered for this auction or not, including everyone added by an admin. Banned and deactivated accounts never get these emails.",
+    },
+    {
+        value: "registered",
+        label: "Registered for this auction",
+        hint: "Only the bidders who clicked 'Register to Bid' on this auction. Banned registrations never get these emails.",
+    },
 ]
 
 const SUBJECT_MAX = 200
@@ -152,6 +172,8 @@ export function AuctionEmails() {
     const [selectedUuid, setSelectedUuid] = useState<string | null>(null)
     // kept while switching auctions, so a half-written message isn't lost
     const [draft, setDraft] = useState<AuctionEmailDraft>(DEFAULT_DRAFT)
+    // also kept while switching auctions
+    const [audience, setAudience] = useState<AuctionEmailAudience>("all")
 
     useEffect(() => {
         if (!token) return
@@ -230,7 +252,16 @@ export function AuctionEmails() {
 
             {/* ───────── COMPOSE + RECIPIENTS ───────── */}
             {selected ? (
-                <AuctionComposer key={selected.uuid} auction={selected} token={token} draft={draft} onDraftChange={setDraft} />
+                <AuctionComposer
+                    // a fresh list (picks, filters, last result) for each auction and audience
+                    key={`${selected.uuid}:${audience}`}
+                    auction={selected}
+                    token={token}
+                    draft={draft}
+                    onDraftChange={setDraft}
+                    audience={audience}
+                    onAudienceChange={setAudience}
+                />
             ) : (
                 <PanelMessage>Pick an auction to email its bidders.</PanelMessage>
             )}
@@ -243,11 +274,15 @@ function AuctionComposer({
     token,
     draft,
     onDraftChange,
+    audience,
+    onAudienceChange,
 }: {
     auction: AuctionEmailAuction
     token: string | null
     draft: AuctionEmailDraft
     onDraftChange: (draft: AuctionEmailDraft) => void
+    audience: AuctionEmailAudience
+    onAudienceChange: (audience: AuctionEmailAudience) => void
 }) {
     const [recipients, setRecipients] = useState<AuctionEmailRecipient[] | null>(null)
     const [error, setError] = useState<string | null>(null)
@@ -260,18 +295,20 @@ function AuctionComposer({
 
     useEffect(() => {
         let cancelled = false
-        getAuctionEmailRecipients(token, auction.uuid)
+        getAuctionEmailRecipients(token, auction.uuid, audience)
             .then((data) => {
                 if (cancelled) return
                 setRecipients(data.recipients)
-                // everyone registered is picked to start with — the reminder goes to all of them
+                // everyone in the list is picked to start with — the reminder goes to all of them
                 setPicked(new Set(data.recipients.map((r) => r.uuid)))
             })
             .catch((err) => !cancelled && setError(getErrorMessage(err)))
         return () => {
             cancelled = true
         }
-    }, [token, auction.uuid])
+    }, [token, auction.uuid, audience])
+
+    const who = (n: number) => (audience === "all" ? `${n} ${n === 1 ? "person" : "people"}` : plural(n, "bidder"))
 
     const visible = useMemo(() => {
         const q = query.trim().toLowerCase()
@@ -314,7 +351,7 @@ function AuctionComposer({
     const openPreview = async () => {
         setPreviewing(true)
         try {
-            setPreview(await previewAuctionEmail(token, auction.uuid, draft, [...picked]))
+            setPreview(await previewAuctionEmail(token, auction.uuid, draft, [...picked], audience))
         } catch (err) {
             toast.error(getErrorMessage(err))
         } finally {
@@ -326,7 +363,7 @@ function AuctionComposer({
         setSending(test ? "test" : "send")
         setResult(null)
         try {
-            const outcome = await sendAuctionEmail(token, auction.uuid, draft, { test, userUuids: test ? [] : [...picked] })
+            const outcome = await sendAuctionEmail(token, auction.uuid, draft, { test, audience, userUuids: test ? [] : [...picked] })
             if (outcome.failed.length) toast.error(outcome.message)
             else toast.success(outcome.message)
             if (!test) setResult(outcome)
@@ -414,10 +451,32 @@ function AuctionComposer({
 
             {/* recipients */}
             <div className="rounded-xl bg-[#F6F6F7] p-4 md:p-5">
+                <div
+                    className="mb-3 flex w-fit flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1"
+                    role="group"
+                    aria-label="Who gets the email"
+                >
+                    {AUDIENCES.map((a) => (
+                        <button
+                            key={a.value}
+                            type="button"
+                            onClick={() => onAudienceChange(a.value)}
+                            aria-pressed={audience === a.value}
+                            className={cn(
+                                "rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors",
+                                audience === a.value ? "bg-[#7B2D52] text-white" : "text-[#62666F] hover:bg-slate-100"
+                            )}
+                        >
+                            {a.label}
+                        </button>
+                    ))}
+                </div>
                 <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                     <div>
-                        <h3 className="text-[15px] font-semibold text-slate-900">Registered bidders</h3>
-                        <p className="text-[12px] text-[#62666F]">Everyone is picked to start with. Banned registrations never get these emails.</p>
+                        <h3 className="text-[15px] font-semibold text-slate-900">{audience === "all" ? "All users" : "Registered bidders"}</h3>
+                        <p className="text-[12px] text-[#62666F]">
+                            Everyone is picked to start with. {AUDIENCES.find((a) => a.value === audience)?.hint}
+                        </p>
                     </div>
                     {recipients && (
                         <span className="font-mono text-[12px] text-[#8A8D94]">
@@ -431,12 +490,12 @@ function AuctionComposer({
                         {error ?? (
                             <>
                                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                Loading bidders…
+                                {audience === "all" ? "Loading users…" : "Loading bidders…"}
                             </>
                         )}
                     </PanelMessage>
                 ) : recipients.length === 0 ? (
-                    <PanelMessage>Nobody has registered for this auction yet.</PanelMessage>
+                    <PanelMessage>{audience === "all" ? "There are no users to email yet." : "Nobody has registered for this auction yet."}</PanelMessage>
                 ) : (
                     <>
                         <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -448,11 +507,11 @@ function AuctionComposer({
                                     placeholder="Search name, email, phone or paddle…"
                                     maxLength={100}
                                     className="h-9 bg-white pl-9"
-                                    aria-label="Search registered bidders"
+                                    aria-label="Search recipients"
                                 />
                             </div>
                             <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="Filter by registration status">
-                                {FILTERS.map((f) => (
+                                {FILTERS.filter((f) => audience === "all" || f.value !== "NOT_REGISTERED").map((f) => (
                                     <button
                                         key={f.value}
                                         type="button"
@@ -480,7 +539,7 @@ function AuctionComposer({
                                 {allVisiblePicked ? "Unpick" : "Pick"} {visible.length === recipients.length ? "everyone" : `these ${visible.length}`}
                             </button>
                             {visible.length === 0 ? (
-                                <p className="px-4 py-6 text-center text-[13px] text-[#62666F]">No registered bidders match.</p>
+                                <p className="px-4 py-6 text-center text-[13px] text-[#62666F]">Nobody matches.</p>
                             ) : (
                                 <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
                                     {visible.map((person) => {
@@ -508,7 +567,7 @@ function AuctionComposer({
                                                     <span className="min-w-0 flex-1">
                                                         <span className="flex flex-wrap items-center gap-2">
                                                             <span className="truncate text-[13px] font-semibold text-slate-900">{personLabel(person)}</span>
-                                                            <StatusPill tone="maroon">Paddle {person.paddleNumber}</StatusPill>
+                                                            {person.paddleNumber && <StatusPill tone="maroon">Paddle {person.paddleNumber}</StatusPill>}
                                                             <StatusPill tone={RECIPIENT_TONES[person.status]}>{RECIPIENT_LABELS[person.status]}</StatusPill>
                                                         </span>
                                                         <span className="block truncate text-[11px] text-[#8A8D94]">
@@ -530,7 +589,7 @@ function AuctionComposer({
             {result && result.failed.length > 0 && (
                 <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-[12px] text-red-800">
                     <p className="font-semibold">
-                        Sent to {plural(result.sent, "bidder")}; {result.failed.length} could not be sent:
+                        Sent to {who(result.sent)}; {result.failed.length} could not be sent:
                     </p>
                     <ul className="mt-2 list-disc space-y-0.5 pl-5">
                         {result.failed.map((f) => (
@@ -559,7 +618,7 @@ function AuctionComposer({
                     className="bg-[#7B2D52] text-white hover:bg-[#7B2D52]/90"
                 >
                     {sending === "send" ? <Loader2 className="size-3.5 animate-spin" /> : <SendIcon className="size-3.5" />}
-                    {sending === "send" ? "Sending…" : picked.size ? `Send to ${plural(picked.size, "bidder")}` : "Send"}
+                    {sending === "send" ? "Sending…" : picked.size ? `Send to ${who(picked.size)}` : "Send"}
                 </Button>
             </div>
 
@@ -589,10 +648,12 @@ function AuctionComposer({
             <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
-                        <AlertDialogTitle>Email {plural(picked.size, "bidder")}?</AlertDialogTitle>
+                        <AlertDialogTitle>Email {who(picked.size)}?</AlertDialogTitle>
                         <AlertDialogDescription>
-                            &ldquo;{draft.subject.trim()}&rdquo; goes out now to {plural(picked.size, "bidder")} registered for{" "}
-                            &ldquo;{auction.title}&rdquo;. Emails can&apos;t be recalled once sent — send yourself a test first if you haven&apos;t.
+                            &ldquo;{draft.subject.trim()}&rdquo; goes out now to {who(picked.size)}
+                            {audience === "all" ? " (all users)" : <> registered for &ldquo;{auction.title}&rdquo;</>}. Emails can&apos;t be
+                            recalled once sent — send yourself a test first if you haven&apos;t.
+                            {picked.size > 500 && " A send this large takes a few minutes — keep this page open until it finishes."}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

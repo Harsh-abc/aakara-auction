@@ -80,10 +80,11 @@ export const sendAuctionMessage = async (req, res) => {
         const body = sendAuctionMessageSchema.parse(req.body ?? {});
         const data = await sendAuctionMessageService({ auctionUuid, ...body, actorId: req.user?.userId });
 
+        const to = body.audience === "all" ? `${data.sent} ${data.sent === 1 ? "person" : "people"}` : `${plural(data.sent, "bidder")} of "${data.auction.title}"`;
         let message;
         if (data.test) message = `Test email sent to ${data.sentTo}`;
-        else if (!data.failed.length) message = `"${body.subject}" sent to ${plural(data.sent, "bidder")} of "${data.auction.title}"`;
-        else message = `"${body.subject}" sent to ${plural(data.sent, "bidder")} of "${data.auction.title}" — ${data.failed.length} failed`;
+        else if (!data.failed.length) message = `"${body.subject}" sent to ${to}`;
+        else message = `"${body.subject}" sent to ${to} — ${data.failed.length} failed`;
 
         // every email failing is a server-side problem (e.g. Mailgun down), not a success
         const allFailed = !data.test && data.sent === 0 && data.failed.length > 0;

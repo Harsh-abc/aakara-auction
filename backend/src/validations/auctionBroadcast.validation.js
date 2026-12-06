@@ -4,9 +4,13 @@ export const broadcastAuctionParamsSchema = z.object({
     auctionUuid: z.uuid({ message: "Invalid auction id" }),
 });
 
+// "registered": the bidders registered for the auction; "all": every bidder account on the site
+const audience = z.enum(["registered", "all"]).optional().default("registered");
+
 export const broadcastRecipientsQuerySchema = z.object({
     search: z.string().trim().max(100).optional().default(""),
-    status: z.enum(["APPROVED", "PENDING", "REJECTED"]).optional(),
+    status: z.enum(["APPROVED", "PENDING", "REJECTED", "NOT_REGISTERED"]).optional(),
+    audience,
 });
 
 const draftFields = {
@@ -16,7 +20,8 @@ const draftFields = {
     message: z.string().min(1, "Write a message").max(200000, "The message is too long"),
     // start the email with "Dear <name>,"
     greeting: z.boolean().optional().default(true),
-    userUuids: z.array(z.uuid({ message: "Invalid user id" })).max(2000, "Send to at most 2000 bidders at a time").optional().default([]),
+    userUuids: z.array(z.uuid({ message: "Invalid user id" })).max(10000, "Send to at most 10000 people at a time").optional().default([]),
+    audience,
 };
 
 export const previewAuctionMessageSchema = z.object(draftFields);
