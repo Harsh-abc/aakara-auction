@@ -53,7 +53,7 @@ export const auctionMessageTemplate = ({
                         <!-- Button -->
                         <tr>
                             <td align="center" style="padding: 32px 40px 8px 40px;">
-                                <a href="${escapeHtml(auctionPageUrl(site, auctionUuid))}" style="display:inline-block; background-color:#1a1a1a; color:#ffffff; padding: 14px 32px; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; text-decoration:none;">
+                                <a href="${escapeHtml(site)}" style="display:inline-block; background-color:#1a1a1a; color:#ffffff; padding: 14px 32px; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; text-decoration:none;">
                                     View the auction
                                 </a>
                             </td>
@@ -95,7 +95,7 @@ export const auctionMessageText = ({
         ...(greeting ? [userName ? `Dear ${userName},` : "Dear Collector,", ""] : []),
         messageText,
         "",
-        `View the auction: ${auctionPageUrl(site, auctionUuid)}`,
+        `View the auction: ${site}`,
         "",
         ...connectivityNoticeText(),
         "",

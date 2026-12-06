@@ -24,7 +24,11 @@ export const MAX_RECIPIENTS_PER_SEND = 10000;
 // emails in flight at once — keeps Mailgun happy and the request reasonably quick
 const SEND_CONCURRENCY = 10;
 
-const MAIL_OPTIONS = { fromName: "AKARA AUCTIONS", replyTo: AUCTION_EMAIL, inline: REGISTRATION_INLINE_IMAGES };
+// auction emails always point people at the live website, even when sent from UAT / localhost
+// (FRONTEND_URL is the site this server runs for — it's also the CORS origin, so it can't change)
+const EMAIL_SITE_URL = process.env.EMAIL_SITE_URL || "https://auction.akaraart.com";
+
+const MAIL_OPTIONS ={ fromName: "AKARA AUCTIONS", replyTo: AUCTION_EMAIL, inline: REGISTRATION_INLINE_IMAGES };
 
 const PROFILE_SELECT = { select: { firstName: true, lastName: true, displayName: true, avatarUrl: true } };
 
@@ -274,7 +278,7 @@ const mergeValues = (auction, user, paddleNumber) => ({
     auctionDate: formatDate(auction.startTime),
     auctionDay: formatWeekday(auction.startTime),
     auctionTime: formatTime(auction.startTime),
-    auctionLink: auctionPageUrl(process.env.FRONTEND_URL, auction.uuid),
+    auctionLink: auctionPageUrl(EMAIL_SITE_URL, auction.uuid),
 });
 
 // subject / heading are plain text — fill the tags without HTML escaping
@@ -285,7 +289,7 @@ const mailFor = ({ auction, subject, heading, greeting, safeHtml, user, paddleNu
     const messageHtml = fillMergeTags(safeHtml, values);
     const fields = {
         userName: personName(user),
-        siteUrl: process.env.FRONTEND_URL,
+        siteUrl: EMAIL_SITE_URL,
         auctionTitle: auction.title,
         auctionDate: values.auctionDate,
         auctionUuid: auction.uuid,
