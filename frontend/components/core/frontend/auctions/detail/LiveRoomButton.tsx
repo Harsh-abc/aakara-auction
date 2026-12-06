@@ -73,8 +73,8 @@ export function LiveRoomButton({ auctionUuid, className }: { auctionUuid: string
             )}
         >
             <span className="relative flex size-1.5 shrink-0" aria-hidden>
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#d0a55d] opacity-75" />
-                <span className="relative inline-flex size-1.5 rounded-full bg-[#d0a55d]" />
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#22c55e] opacity-75" />
+                <span className="relative inline-flex size-1.5 rounded-full bg-[#22c55e]" />
             </span>
             Live
             <span className="text-white/60 transition-colors group-hover:text-white/80 group-focus-visible:text-white/80">· View Live Auction</span>
