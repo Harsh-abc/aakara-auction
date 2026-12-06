@@ -10,7 +10,7 @@ const TONES = {
 export function StatusBadge({ label, tone }: { label: string; tone: keyof typeof TONES }) {
     return (
         <span className={cn("inline-flex items-center gap-1.5 border px-1.75 py-0.75 text-[10px] leading-3.75 tracking-[0.14em] uppercase", TONES[tone])}>
-            {tone === "live" && <span className="size-1 shrink-0 rounded-full bg-[#d0a55d]" />}
+            {tone === "live" && <span className="size-1 shrink-0 rounded-full bg-[#22c55e]" />}
             {label}
         </span>
     );

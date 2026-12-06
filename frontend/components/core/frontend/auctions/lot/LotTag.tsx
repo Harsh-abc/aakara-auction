@@ -20,7 +20,7 @@ const TONES: Record<TagTone, string> = {
 export function Tag({ tone, label, className }: { tone: TagTone; label: string; className?: string }) {
     return (
         <span className={cn(BASE, TONES[tone], className)}>
-            {tone === "live" && <span className="size-1 shrink-0 rounded-full bg-[#d0a55d]" />}
+            {tone === "live" && <span className="size-1 shrink-0 rounded-full bg-[#22c55e]" />}
             {tone === "sold" && <span className="size-1 shrink-0 rounded-full bg-[#e42a00]" />}
             {tone === "bidding" && "★ "}
             {label}
