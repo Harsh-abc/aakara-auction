@@ -42,10 +42,9 @@ export const link = (href, label) =>
 // the one wording every bidder-facing email shows (registration approved, proxy bid, auction messages)
 export const CONNECTIVITY_HEADING = "Important: Internet Connectivity";
 export const CONNECTIVITY_POINTS = [
-    "Please make sure you have a stable, high-speed internet connection while bidding online. A wired broadband or strong Wi-Fi connection is recommended over mobile data.",
-    "A weak or interrupted connection can delay your bids and the live video. Bids are accepted in the order they reach our servers, so a delayed bid may not be placed.",
-    "AKARA cannot be held responsible for bids that are missed or delayed because of connectivity issues on the bidder's side.",
-    "If your connection may be unreliable, we recommend setting a proxy bid in advance, or contacting us to arrange telephone bidding.",
+    "Please ensure you have a stable, high-speed internet connection while bidding. A strong Wi-Fi or wired broadband connection is recommended.",
+    "Bids are registered in the order they reach our servers. Akara cannot be held responsible for bids missed or delayed due to connectivity issues on the bidder’s end.",
+    "If your connection is unreliable, we recommend placing a proxy bid in advance or arranging telephone bidding with our team.",
 ];
 
 // a highlighted box, as a body row for emailLayout's `content`
