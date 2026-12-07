@@ -6,9 +6,9 @@ import { getSocket } from "@/lib/socket"
 import type { LotCallout } from "@/lib/types/bidding.types"
 
 /** How long a callout stays on screen unless a newer one replaces it */
-const SHOW_MS = 12_000
+const SHOW_MS = 5_000
 // a callout picked up late isn't worth flashing for less than this
-const MIN_LATE_SHOW_MS = 3_000
+const MIN_LATE_SHOW_MS = 2_000
 
 type Shown = { callout: LotCallout; showMs: number }
 

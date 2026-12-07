@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { AlertTriangle, ChevronRight, Gavel, ImageOff, Loader2, PauseCircle, Play, RefreshCw, Square } from "lucide-react";
@@ -679,9 +679,28 @@ export const CurrentAsk = ({ position, code }: { position: ConsolePosition; code
 export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: string; connected: boolean }) => {
     const showNames = useShowBidderNames();
     // the auctioneer calls bids by paddle from across the room, so their log shows paddles larger
-    const isAuctioneer = useAppSelector((state) => state.auth.role) === "AUCTIONEER";
+    const role = useAppSelector((state) => state.auth.role);
+    const isAuctioneer = role === "AUCTIONEER";
+    // the super admin's console keeps the log to the latest two bids, so the panels below stay
+    // in view — the older ones are a scroll away
+    const twoRows = role === "SUPER_ADMIN";
+    const listRef = useRef<HTMLOListElement>(null);
+    const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
+
+    // the height up to the top of the third bid — measured, as a row's height depends on the screen
+    useLayoutEffect(() => {
+        const measure = () => {
+            const third = listRef.current?.children[2] as HTMLElement | undefined;
+            setMaxHeight(twoRows && third ? third.offsetTop : undefined);
+        };
+        measure();
+        if (!twoRows) return;
+        window.addEventListener("resize", measure);
+        return () => window.removeEventListener("resize", measure);
+    }, [twoRows, bids]);
+
     return (
-    <aside className="flex min-h-80 flex-1 flex-col rounded-[8px] bg-[#F4F4F4] p-3 lg:min-h-64">
+    <aside className={cn("flex flex-col rounded-[8px] bg-[#F4F4F4] p-3", twoRows ? "shrink-0" : "min-h-80 flex-1 lg:min-h-64")}>
         <div className="flex items-center justify-between px-1 pb-3">
             <p className="text-[13px] font-semibold text-[#414141]">Real-Time Bidding Log</p>
             <span
@@ -690,13 +709,14 @@ export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: stri
             />
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* relative: the rows' offsetTop is measured from here */}
+        <div className="relative min-h-0 flex-1 overflow-y-auto" style={twoRows ? { maxHeight } : undefined}>
             {bids.length === 0 ? (
                 <p className="rounded-[6px] bg-white px-3 py-8 text-center text-[12px] text-slate-500">
                     No bids on this lot yet. They appear here the moment they&apos;re placed.
                 </p>
             ) : (
-                <ol className="rounded-[6px] bg-white py-1">
+                <ol ref={listRef} className="rounded-[6px] bg-white py-1">
                     {bids.map((bid, index) => {
                         const badge = sourceBadge(bid.source);
                         return (
@@ -735,6 +755,11 @@ export const BidLog = ({ bids, code, connected }: { bids: StaffBid[]; code: stri
                 </ol>
             )}
         </div>
+        {twoRows && bids.length > 2 && (
+            <p className="px-1 pt-2 text-[11px] text-slate-500">
+                Scroll for {bids.length - 2} earlier {bids.length - 2 === 1 ? "bid" : "bids"}
+            </p>
+        )}
     </aside>
     );
 };
