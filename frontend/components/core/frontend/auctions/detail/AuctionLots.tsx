@@ -111,7 +111,7 @@ export function AuctionLots({ auctionUuid, aside, live }: AuctionLotsProps) {
                             {live && <LiveRoomButton auctionUuid={auctionUuid} />}
                         </div>
 
-                        <div className="flex items-center gap-3">
+                        <div className="flex w-full items-center justify-between gap-3 sm:w-auto sm:justify-start">
                             {/* Base UI select rather than a native one, so the open list can be styled */}
                             <Select.Root value={sort} onValueChange={(value) => value && setSort(value as PublicLotSort)}>
                                 <Select.Trigger
