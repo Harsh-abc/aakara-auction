@@ -93,13 +93,15 @@ export async function placeFloorBid(
     lotUuid: string,
     paddleNumber: string,
     amount: number,
-    token: string | null
+    token: string | null,
+    // the next bid the console showed: the server refuses the bid if another one landed first
+    expectedNextBid?: string
 ): Promise<{ message: string; data: BidResult }> {
     const response = await timedBid(() =>
         apiConnector({
             method: "POST",
             url: FLOOR_BID_API(lotUuid),
-            body: { paddleNumber, amount },
+            body: { paddleNumber, amount, ...(expectedNextBid ? { expectedNextBid } : {}) },
             header: authHeader(token),
         })
     )

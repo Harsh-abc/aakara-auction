@@ -57,6 +57,8 @@ export const placeFloorBidSchema = z.object({
         .transform((value) => value.replace(/^#/, ""))
         .pipe(z.string().min(1, "Enter the bidder's paddle number").max(20, "Paddle number is too long")),
     amount: money("Bid"),
+    // the next bid the console showed when the auctioneer entered this one (optional: refused if the ask has moved)
+    expectedNextBid: z.coerce.number().positive().optional(),
 });
 
 // phone assignments (super admin): which operations user calls which phone bidder on a lot

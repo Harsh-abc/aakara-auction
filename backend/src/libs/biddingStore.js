@@ -78,7 +78,8 @@ return 1
 // KEYS: 1 lot, 2 bids, 3 proxies, 4 auction status, 5 auction feed,
 //       6 auction stats, 7 auction bid counts, 8 dirty set
 // ARGV: 1 mode (BID | FLOOR | PHONE | PROXY | RESOLVE | EXECUTE | CLOSE), 2 userId, 3 amount,
-//       4 now (ms), 5 lotUuid, 6 feed size, 7 ip, 8 user agent, 9 placed by (staff user id, floor / phone bids), 9 placed by (staff user id, floor / phone bids)
+//       4 now (ms), 5 lotUuid, 6 feed size, 7 ip, 8 user agent, 9 placed by (staff user id, floor / phone bids),
+//       10 expected ask (floor bids: the next bid the auctioneer saw — '' to skip the check)
 //
 // Bid sources: M = online (manual), F = floor, H = phone, P = proxy
 //
@@ -104,8 +105,8 @@ return 1
 const ENGINE_LUA = `
 local lotKey, bidsKey, proxiesKey, auctionKey, feedKey, statsKey, countsKey, dirtyKey =
     KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8]
-local mode, userId, amount, now, lotUuid, feedSize, ip, ua, placedBy =
-    ARGV[1], ARGV[2], tonumber(ARGV[3]), tonumber(ARGV[4]), ARGV[5], tonumber(ARGV[6]), ARGV[7], ARGV[8], ARGV[9] or ''
+local mode, userId, amount, now, lotUuid, feedSize, ip, ua, placedBy, expectedAsk =
+    ARGV[1], ARGV[2], tonumber(ARGV[3]), tonumber(ARGV[4]), ARGV[5], tonumber(ARGV[6]), ARGV[7], ARGV[8], ARGV[9] or '', tonumber(ARGV[10] or '')
 
 local function fail(code, extra)
     local r = extra or {}
@@ -270,6 +271,9 @@ if mode == 'BID' or mode == 'FLOOR' or mode == 'PHONE' then
     if auctionStatus ~= 'LIVE' then return fail('AUCTION_NOT_LIVE', { auctionStatus = auctionStatus }) end
     if leader == userId then return fail('ALREADY_LEADING') end
     local need = nextMin(current)
+    -- the console entered this bid against an ask that has since moved (another bid landed first):
+    -- refuse it rather than place it for a paddle at a price the auctioneer never called
+    if expectedAsk ~= nil and expectedAsk ~= need then return fail('ASK_MOVED', { nextBid = need }) end
     if amount < need then return fail('BID_TOO_LOW', { nextBid = need }) end
 
     -- proxies don't answer live bids; they're placed when the lot is hammered (EXECUTE / CLOSE)
@@ -380,7 +384,7 @@ export const hydrateLotState = async ({ lotUuid, auctionUuid, fields }) => {
  *   { ok: true, bids, prevLeader, proxyMax, proxyAt, prevProxy, state }  or  { err: CODE, ... }
  * Amounts come back as numbers.
  */
-export const runBidEngine = async ({ mode, lotUuid, auctionUuid, userId = "", amount = 0, ip = "", userAgent = "", placedBy = "" }) => {
+export const runBidEngine = async ({ mode, lotUuid, auctionUuid, userId = "", amount = 0, ip = "", userAgent = "", placedBy = "", expectedAsk = null }) => {
     const raw = await redis.bidEngine(
         bidKeys.lot(lotUuid),
         bidKeys.bids(lotUuid),
@@ -398,7 +402,8 @@ export const runBidEngine = async ({ mode, lotUuid, auctionUuid, userId = "", am
         String(FEED_SIZE),
         ip ?? "",
         (userAgent ?? "").slice(0, 255),
-        String(placedBy ?? "")
+        String(placedBy ?? ""),
+        expectedAsk === null || expectedAsk === undefined ? "" : String(expectedAsk)
     );
     const result = JSON.parse(raw);
     // cjson writes an empty table as {}

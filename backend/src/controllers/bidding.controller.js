@@ -177,15 +177,15 @@ export const getAuctionConsole = async (req, res) => {
 };
 
 // -----------------------------------------------------------------
-// POST /api/bidding/lots/:lotUuid/floor-bids   Body: { paddleNumber, amount }
+// POST /api/bidding/lots/:lotUuid/floor-bids   Body: { paddleNumber, amount, expectedNextBid? }
 // Auctioneer enters a bid for a paddle in the room (online / hybrid sales)
 // -----------------------------------------------------------------
 
 export const placeFloorBid = async (req, res) => {
     try {
         const { lotUuid } = lotUuidParamSchema.parse(req.params);
-        const { paddleNumber, amount } = placeFloorBidSchema.parse(req.body ?? {});
-        const { message, data } = await placeFloorBidService({ lotUuid, paddleNumber, amount, staffUserId: req.user?.userId, ...clientInfo(req) });
+        const { paddleNumber, amount, expectedNextBid } = placeFloorBidSchema.parse(req.body ?? {});
+        const { message, data } = await placeFloorBidService({ lotUuid, paddleNumber, amount, expectedNextBid, staffUserId: req.user?.userId, ...clientInfo(req) });
         return res.status(201).json({ success: true, message, data });
     } catch (error) {
         return handleError(res, error, "Place floor bid", "Failed to place the floor bid");

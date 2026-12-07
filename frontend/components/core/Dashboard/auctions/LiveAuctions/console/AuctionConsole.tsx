@@ -146,11 +146,11 @@ export default function AuctionConsole({ auctionUuid }: { auctionUuid: string })
         );
     }, [lot, allProxiesOutbid, proxyCount, topProxy]);
 
-    const submitFloorBid = async (paddleNumber: string, amount: number) => {
+    const submitFloorBid = async (paddleNumber: string, amount: number, expectedNextBid: string) => {
         if (!lot) return;
         setBusy("floor");
         try {
-            const res = await placeFloorBid(lot.uuid, paddleNumber, amount, token);
+            const res = await placeFloorBid(lot.uuid, paddleNumber, amount, token, expectedNextBid);
             toast.success(res.message);
             setFloorOpen(false);
             if (!connected) refetch(); // the socket normally brings the bid in

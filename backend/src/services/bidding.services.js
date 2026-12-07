@@ -819,14 +819,15 @@ const runForUser = async ({ mode, lotUuid, userId, amount, ip, userAgent }) => {
 };
 
 /** Runs the engine for a bidder already checked as eligible, broadcasts, and returns the bidder's view of the lot. */
-const settleBid = async ({ mode, lot, lotUuid, userId, amount, ip, userAgent, placedBy = "", errors = ENGINE_ERRORS }) => {
+const settleBid = async ({ mode, lot, lotUuid, userId, amount, ip, userAgent, placedBy = "", expectedAsk = null, errors = ENGINE_ERRORS }) => {
     // paddle + name, so the broadcast never waits on the database
     await biddersById(lot.auctionUuid, lot.auctionId, [userId]);
 
     const run = async () => {
         await ensureAuctionStatus(lot.auctionUuid);
         // placedBy: the staff account entering a floor / phone bid (shown in bid history)
-        return runBidEngine({ mode, lotUuid, auctionUuid: lot.auctionUuid, userId, amount, ip, userAgent, placedBy });
+        // expectedAsk: floor bids — refused if the ask moved since the auctioneer saw it
+        return runBidEngine({ mode, lotUuid, auctionUuid: lot.auctionUuid, userId, amount, ip, userAgent, placedBy, expectedAsk });
     };
     let result = await run();
     if (result.err === "NOT_LOADED") {
@@ -1260,7 +1261,7 @@ export const getLotProxyBiddersService = async ({ lotUuid }) => {
 // type takes floor bids, so the auctioneer can bid on a bidder's behalf.
 // =====================================================================
 
-export const placeFloorBidService = async ({ lotUuid, paddleNumber, amount, ip, userAgent, staffUserId }) => {
+export const placeFloorBidService = async ({ lotUuid, paddleNumber, amount, expectedNextBid = null, ip, userAgent, staffUserId }) => {
     const lot = await ensureLotState(lotUuid);
     const paddle = `#${paddleNumber}`;
 
@@ -1288,7 +1289,17 @@ export const placeFloorBidService = async ({ lotUuid, paddleNumber, amount, ip, 
         ip,
         userAgent,
         placedBy: staffUserId ?? "",
-        errors: { ...ENGINE_ERRORS, ALREADY_LEADING: () => [`Paddle ${paddle} is already the highest bidder`, 409] },
+        // another bid (online, phone) may land while the auctioneer is entering this one: the bid only goes
+        // on at the ask they saw, so a paddle — e.g. a proxy holder — is never bid for past what was called
+        expectedAsk: expectedNextBid,
+        errors: {
+            ...ENGINE_ERRORS,
+            ALREADY_LEADING: () => [`Paddle ${paddle} is already the highest bidder`, 409],
+            ASK_MOVED: (l, r) => [
+                `Another bid came in first — the next bid is now ${formatMoney(r.nextBid, l.currencyCode)}. Bid for paddle ${paddle} wasn't placed; check the bidder and amount again.`,
+                409,
+            ],
+        },
     });
     const money = (value) => formatMoney(value, lot.currencyCode);
 

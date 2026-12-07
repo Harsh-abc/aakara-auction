@@ -35,7 +35,8 @@ interface FloorBidDialogProps {
     /** the bidder leading the lot, marked in the list */
     leaderUuid: string | null;
     busy: boolean;
-    onSubmit: (paddleNumber: string, amount: number) => void;
+    /** expectedNextBid: the ask the dialog showed — the server refuses the bid if another one landed first */
+    onSubmit: (paddleNumber: string, amount: number, expectedNextBid: string) => void;
 }
 
 type Filter = "all" | "proxy" | "interested";
@@ -80,6 +81,8 @@ export default function FloorBidDialog({
     const [error, setError] = useState<string | null>(null);
     // the auctioneer typed their own amount
     const [edited, setEdited] = useState(false);
+    // "paddle:amount" the auctioneer confirmed bidding above that paddle's proxy maximum
+    const [overProxyOk, setOverProxyOk] = useState<string | null>(null);
 
     // fresh form each time it opens, at the amount picked on the console
     const [wasOpen, setWasOpen] = useState(open);
@@ -92,6 +95,7 @@ export default function FloorBidDialog({
             setFilter(defaultFilter());
             setError(null);
             setEdited(false);
+            setOverProxyOk(null);
         }
     }
 
@@ -107,7 +111,22 @@ export default function FloorBidDialog({
                 setAmount(nextBid);
                 setEdited(false);
             }
-            setError(null);
+            setOverProxyOk(null);
+            // a bid landed (online, phone) while a paddle was picked: never carry the pick silently to the new ask.
+            // A proxy holder the new ask has passed is unpicked — their proxy is outbid and isn't bid by hand.
+            const pickedPaddle = paddle.trim().replace(/^#/, "").toLowerCase();
+            const pickedBidder = pickedPaddle ? floorBidders.find((bidder) => bidder.paddle.toLowerCase() === pickedPaddle) : undefined;
+            if (pickedBidder?.proxyMax != null && Number(pickedBidder.proxyMax) < Number(nextBid)) {
+                setPaddle("");
+                setPicked(false);
+                setError(
+                    `Another bid came in — the next bid is now ${money(nextBid, currency)}, past paddle #${pickedBidder.paddle}'s proxy of ${money(pickedBidder.proxyMax, currency)}. Pick the bidder again.`
+                );
+            } else if (pickedPaddle) {
+                setError(`Another bid came in — the next bid is now ${money(nextBid, currency)}. Check the bidder and amount before placing the bid.`);
+            } else {
+                setError(null);
+            }
         }
     }
 
@@ -164,8 +183,16 @@ export default function FloorBidDialog({
         if (!query) return setError("Pick the bidder's paddle");
         if (!Number.isFinite(value) || value <= 0) return setError("Enter the bid amount");
         if (value < Number(nextBid)) return setError(`The bid must be at least ${money(nextBid, currency)}`);
+        // a proxy isn't bid by hand past its maximum: only for a bidder bidding live, after a second click
+        const confirmKey = `${query}:${value}`;
+        if (exact?.proxyMax != null && value > Number(exact.proxyMax) && overProxyOk !== confirmKey) {
+            setOverProxyOk(confirmKey);
+            return setError(
+                `Paddle #${exact.paddle}'s proxy is ${money(exact.proxyMax, currency)} — ${money(value, currency)} is above it. Place this only if the bidder is bidding live: click Place Bid again to confirm.`
+            );
+        }
         setError(null);
-        onSubmit(query, value);
+        onSubmit(query, value, nextBid);
     };
 
     return (
