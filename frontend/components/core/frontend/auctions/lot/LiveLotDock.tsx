@@ -31,6 +31,11 @@ async function findLiveLot(): Promise<LiveLot | null> {
 const inLiveRoom = (pathname: string, auctionUuid: string) =>
     pathname.startsWith(`/auctions/${auctionUuid}/lots/`) && !pathname.endsWith("/details")
 
+// log in / sign up and the rest of the account flow — keep those pages free of the dock
+const NO_DOCK_PATHS = ["/registration", "/authenticator", "/forgot-password", "/reset-password", "/live-auction"]
+const onNoDockPage = (pathname: string) =>
+    NO_DOCK_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+
 // re-checked on this beat, so the dock goes away once the lot is hammered down
 const RECHECK_MS = 30_000
 
@@ -73,7 +78,7 @@ export function LiveLotDock() {
         }
     }, [token])
 
-    if (!live || inLiveRoom(pathname, live.auctionUuid)) return null
+    if (!live || onNoDockPage(pathname) || inLiveRoom(pathname, live.auctionUuid)) return null
 
     return (
         <Link
