@@ -29,8 +29,8 @@ import redis from "./redis.js";
 export const FEED_SIZE = 200;
 export const ELIGIBLE_TTL_SECONDS = 600;
 export const AUCTION_STATUS_TTL_SECONDS = 60;
-// a callout is on screen for 12 s (frontend useLotCallout) — kept a little longer than that
-export const CALLOUT_TTL_MS = 15_000;
+// a callout is on screen for 5 s (frontend useLotCallout) — kept a little longer than that
+export const CALLOUT_TTL_MS = 8_000;
 export const ELIGIBLE_SENTINEL = "__loaded__";
 
 export const bidKeys = {
