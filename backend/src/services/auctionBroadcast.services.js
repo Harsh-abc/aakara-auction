@@ -4,8 +4,8 @@ import { LIVE_STATUSES } from "../libs/liveAccess.js";
 import { LOGO_INLINE_IMAGE } from "../mail/logo.js";
 import { emailSafeHtml, fillMergeTags, htmlToText, isEmptyRichText } from "../mail/richText.js";
 import sendEmail from "../mail/sendMail.js";
-import { AUCTION_EMAIL, REGISTRATION_INLINE_IMAGES } from "../mail/templates/registrationReceived.js";
-import { auctionMessageTemplate, auctionMessageText, auctionPageUrl } from "../mail/templates/auctionMessage.js";
+import { AUCTION_EMAIL } from "../mail/templates/registrationReceived.js";
+import { auctionBannerImages, auctionMessageTemplate, auctionMessageText, auctionPageUrl } from "../mail/templates/auctionMessage.js";
 import { serializeBigInt } from "../utils/serialize.js";
 import { searchWhere } from "./lotBidder.services.js";
 
@@ -28,7 +28,8 @@ const SEND_CONCURRENCY = 10;
 // (FRONTEND_URL is the site this server runs for — it's also the CORS origin, so it can't change)
 const EMAIL_SITE_URL = process.env.EMAIL_SITE_URL || "https://auction.akaraart.com";
 
-const MAIL_OPTIONS ={ fromName: "AKARA AUCTIONS", replyTo: AUCTION_EMAIL, inline: REGISTRATION_INLINE_IMAGES };
+// each email carries only the banner picked for it (the logo is added by sendMail.js)
+const mailOptions = (banner, text) => ({ fromName: "AKARA AUCTIONS", replyTo: AUCTION_EMAIL, inline: auctionBannerImages(banner), text });
 
 const PROFILE_SELECT = { select: { firstName: true, lastName: true, displayName: true, avatarUrl: true } };
 
@@ -284,7 +285,7 @@ const mergeValues = (auction, user, paddleNumber) => ({
 // subject / heading are plain text — fill the tags without HTML escaping
 const fillPlain = (text, values) => htmlToText(fillMergeTags(text, values)).replace(/\s+/g, " ").trim();
 
-const mailFor = ({ auction, subject, heading, greeting, safeHtml, user, paddleNumber }) => {
+const mailFor = ({ auction, subject, heading, greeting, banner, safeHtml, user, paddleNumber }) => {
     const values = mergeValues(auction, user, paddleNumber);
     const messageHtml = fillMergeTags(safeHtml, values);
     const fields = {
@@ -296,6 +297,7 @@ const mailFor = ({ auction, subject, heading, greeting, safeHtml, user, paddleNu
         paddleNumber: values.paddle,
         heading: fillPlain(heading, values),
         greeting,
+        banner,
         messageHtml,
         messageText: htmlToText(messageHtml),
     };
@@ -303,9 +305,8 @@ const mailFor = ({ auction, subject, heading, greeting, safeHtml, user, paddleNu
 };
 
 // cid: images only exist inside a sent email — inline them so the dashboard preview shows them
-const PREVIEW_IMAGES = [LOGO_INLINE_IMAGE, ...REGISTRATION_INLINE_IMAGES];
-const withDataImages = (html) =>
-    PREVIEW_IMAGES.reduce((out, { filename, data }) => {
+const withDataImages = (html, banner) =>
+    [LOGO_INLINE_IMAGE, ...auctionBannerImages(banner)].reduce((out, { filename, data }) => {
         const type = filename.endsWith(".png") ? "image/png" : "image/jpeg";
         return out.replaceAll(`cid:${filename}`, `data:${type};base64,${Buffer.from(data).toString("base64")}`);
     }, html);
@@ -314,7 +315,7 @@ const withDataImages = (html) =>
  * The email exactly as one bidder would get it — the first of `userUuids` registered for the
  * auction, else the first registered bidder, else the super admin previewing it.
  */
-export const previewAuctionMessageService = async ({ auctionUuid, subject, heading, message, greeting, userUuids, audience, actorId }) => {
+export const previewAuctionMessageService = async ({ auctionUuid, subject, heading, message, greeting, banner, userUuids, audience, actorId }) => {
     const auction = await findAuction(auctionUuid);
     const safeHtml = prepareMessage(message);
 
@@ -323,10 +324,10 @@ export const previewAuctionMessageService = async ({ auctionUuid, subject, headi
         participant?.user ??
         (await prisma.user.findUnique({ where: { id: BigInt(actorId) }, select: { email: true, username: true, profile: PROFILE_SELECT } }));
 
-    const mail = mailFor({ auction, subject, heading, greeting, safeHtml, user, paddleNumber: participant?.paddleNumber ?? "" });
+    const mail = mailFor({ auction, subject, heading, greeting, banner, safeHtml, user, paddleNumber: participant?.paddleNumber ?? "" });
     return {
         subject: mail.subject,
-        html: withDataImages(mail.html),
+        html: withDataImages(mail.html, banner),
         text: mail.text,
         previewFor: { name: personName(user) || null, email: user?.email ?? null, paddleNumber: participant?.paddleNumber || null },
     };
@@ -336,7 +337,7 @@ export const previewAuctionMessageService = async ({ auctionUuid, subject, headi
  * Sends the message to the picked bidders of the auction (one email each, no CC).
  * `test: true` sends a single copy to the super admin who is writing it instead.
  */
-export const sendAuctionMessageService = async ({ auctionUuid, subject, heading, message, greeting, userUuids, audience, test, actorId }) => {
+export const sendAuctionMessageService = async ({ auctionUuid, subject, heading, message, greeting, banner, userUuids, audience, test, actorId }) => {
     const auction = await findAuction(auctionUuid);
     const safeHtml = prepareMessage(message);
 
@@ -346,8 +347,8 @@ export const sendAuctionMessageService = async ({ auctionUuid, subject, heading,
             select: { email: true, username: true, profile: PROFILE_SELECT },
         });
         if (!actor?.email) throw httpError("Your account has no email address to send the test to");
-        const mail = mailFor({ auction, subject, heading, greeting, safeHtml, user: actor, paddleNumber: "" });
-        await sendEmail(actor.email, `[TEST] ${mail.subject}`, mail.html, null, { ...MAIL_OPTIONS, text: mail.text });
+        const mail = mailFor({ auction, subject, heading, greeting, banner, safeHtml, user: actor, paddleNumber: "" });
+        await sendEmail(actor.email, `[TEST] ${mail.subject}`, mail.html, null, mailOptions(banner, mail.text));
         return { auction: { uuid: auction.uuid, title: auction.title }, test: true, sentTo: actor.email, sent: 1, failed: [] };
     }
 
@@ -373,9 +374,9 @@ export const sendAuctionMessageService = async ({ auctionUuid, subject, heading,
     let sent = 0;
 
     await runPool(sendable, SEND_CONCURRENCY, async ({ paddleNumber, user }) => {
-        const mail = mailFor({ auction, subject, heading, greeting, safeHtml, user, paddleNumber });
+        const mail = mailFor({ auction, subject, heading, greeting, banner, safeHtml, user, paddleNumber });
         try {
-            await sendEmail(user.email, mail.subject, mail.html, null, { ...MAIL_OPTIONS, text: mail.text });
+            await sendEmail(user.email, mail.subject, mail.html, null, mailOptions(banner, mail.text));
             sent += 1;
         } catch (error) {
             failed.push({ uuid: user.uuid, email: user.email, name: personName(user), reason: error?.message || "Send failed" });

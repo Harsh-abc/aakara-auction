@@ -1,5 +1,7 @@
+import { readFileSync } from "fs";
 import {
     AUCTION_EMAIL,
+    REGISTRATION_INLINE_IMAGES,
     connectivityNoticeRow,
     connectivityNoticeText,
     emailLayout,
@@ -18,6 +20,38 @@ import {
 // internet connectivity notice.
 // =====================================================================
 
+// the banner under the logo — the super admin picks one per send. Each travels inside the
+// email (cid:) like the registration banner; keys must match AUCTION_EMAIL_BANNERS in
+// frontend/components/core/Dashboard/settings/AuctionEmails.tsx
+const inlineImage = (filename) => ({ filename, data: readFileSync(new URL(`../assets/${filename}`, import.meta.url)) });
+
+export const AUCTION_BANNERS = {
+    "24-hours": {
+        filename: "auction-banner-24-hours.jpg",
+        alt: "AKARA — Inaugural Fine Art Auction. 24 hours to go.",
+    },
+    "2-hours": {
+        filename: "auction-banner-2-hours.jpg",
+        alt: "AKARA — Inaugural Fine Art Auction. 2 hours to go.",
+    },
+    registration: { images: REGISTRATION_INLINE_IMAGES },
+    none: null,
+};
+for (const banner of Object.values(AUCTION_BANNERS)) {
+    if (banner?.filename) banner.images = [inlineImage(banner.filename)];
+}
+export const AUCTION_BANNER_KEYS = Object.keys(AUCTION_BANNERS);
+
+// the image files an email with this banner must carry
+export const auctionBannerImages = (banner) => AUCTION_BANNERS[banner]?.images ?? [];
+
+// emailLayout's `banner` for this choice
+const layoutBanner = (banner) => {
+    if (banner === "registration") return true;
+    const choice = AUCTION_BANNERS[banner];
+    return choice ? { filename: choice.filename, alt: choice.alt } : false;
+};
+
 export const auctionPageUrl = (siteUrl, auctionUuid) => {
     const site = siteBase(siteUrl);
     return auctionUuid ? `${site}/auctions/${auctionUuid}` : site;
@@ -32,6 +66,7 @@ export const auctionMessageTemplate = ({
     paddleNumber = "",
     heading = "",
     greeting = true,
+    banner = "registration",
     messageHtml = "",
     messageText = "",
 }) => {
@@ -74,6 +109,7 @@ export const auctionMessageTemplate = ({
         preheader,
         eyebrow: auctionTitle ? escapeHtml(auctionTitle) : undefined,
         content,
+        banner: layoutBanner(banner),
         // the message itself ends with its own sign-off
         signOff: false,
     });

@@ -74,7 +74,10 @@ const formatIst = (date) =>
     new Date(date).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST";
 
 // banner, heading and footer shared by the Akara emails (also teamMemberAdded.js); `content` is the body rows.
-// every email opens with the white logo (logo.js); banner: false leaves out the auction banner below it
+// every email opens with the white logo (logo.js); banner: false leaves out the auction banner below it,
+// or { filename, alt } shows another inline (cid:) image there — the email must attach that file
+const DEFAULT_BANNER = { filename: BANNER_FILENAME, alt: "AKARA — Inaugural Fine Art Auction. Registrations now open." };
+
 export const emailLayout = ({
     site,
     heading,
@@ -86,7 +89,7 @@ export const emailLayout = ({
     // false: no "Warm regards, AKARA AUCTIONS" (e.g. the auction emails, whose message signs off itself)
     signOff = true,
 }) => {
-    const bannerUrl = `cid:${BANNER_FILENAME}`;
+    const bannerImage = banner === true ? DEFAULT_BANNER : banner;
     const socialLinks = [link(WEBSITE_URL, "akaraart.com"), INSTAGRAM_URL && link(INSTAGRAM_URL, "Instagram")]
         .filter(Boolean)
         .join(" &nbsp;|&nbsp; ");
@@ -115,11 +118,11 @@ export const emailLayout = ({
 
                         ${logoHeaderRow(site)}
 
-                        ${banner ? `<!-- Banner -->
+                        ${bannerImage ? `<!-- Banner -->
                         <tr>
                             <td style="padding:0; background-color:#2a1d17;">
                                 <a href="${escapeHtml(site)}" style="text-decoration:none;">
-                                    <img src="${escapeHtml(bannerUrl)}" width="600" alt="AKARA — Inaugural Fine Art Auction. Registrations now open." style="display:block; width:100%; max-width:600px; height:auto; border:0; color:#ffffff; font-size:16px;" />
+                                    <img src="cid:${escapeHtml(bannerImage.filename)}" width="600" alt="${escapeHtml(bannerImage.alt)}" style="display:block; width:100%; max-width:600px; height:auto; border:0; color:#ffffff; font-size:16px;" />
                                 </a>
                             </td>
                         </tr>` : ""}

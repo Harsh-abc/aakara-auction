@@ -46,7 +46,11 @@ export type AuctionEmailDraft = {
     message: string
     /** start the email with "Dear <name>," */
     greeting: boolean
+    /** the banner under the logo — keys of AUCTION_BANNERS in backend/src/mail/templates/auctionMessage.js */
+    banner: AuctionEmailBanner
 }
+
+export type AuctionEmailBanner = "24-hours" | "2-hours" | "registration" | "none"
 
 export type AuctionEmailPreview = {
     subject: string

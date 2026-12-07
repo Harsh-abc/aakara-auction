@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AUCTION_BANNER_KEYS } from "../mail/templates/auctionMessage.js";
 
 export const broadcastAuctionParamsSchema = z.object({
     auctionUuid: z.uuid({ message: "Invalid auction id" }),
@@ -20,6 +21,8 @@ const draftFields = {
     message: z.string().min(1, "Write a message").max(200000, "The message is too long"),
     // start the email with "Dear <name>,"
     greeting: z.boolean().optional().default(true),
+    // the banner under the logo (mail/templates/auctionMessage.js AUCTION_BANNERS)
+    banner: z.enum(AUCTION_BANNER_KEYS, { message: "Pick a banner" }).optional().default("registration"),
     userUuids: z.array(z.uuid({ message: "Invalid user id" })).max(10000, "Send to at most 10000 people at a time").optional().default([]),
     audience,
 };

@@ -25,6 +25,7 @@ import { AUCTION_STATUS_LABELS } from "@/lib/constants/auctionStatus"
 import type {
     AuctionEmailAudience,
     AuctionEmailAuction,
+    AuctionEmailBanner,
     AuctionEmailDraft,
     AuctionEmailPreview,
     AuctionEmailRecipient,
@@ -139,7 +140,17 @@ const DEFAULT_DRAFT: AuctionEmailDraft = {
     message: DEFAULT_MESSAGE,
     // the message opens with "Dear Patron," itself
     greeting: false,
+    banner: "24-hours",
 }
+
+// must match AUCTION_BANNERS in backend/src/mail/templates/auctionMessage.js; `image` is the
+// same picture from frontend/public, for the thumbnail here
+const AUCTION_EMAIL_BANNERS: { value: AuctionEmailBanner; label: string; image: string | null }[] = [
+    { value: "24-hours", label: "24 Hours to Go", image: "/banners/banner_image_02.jpeg" },
+    { value: "2-hours", label: "2 Hours to Go", image: "/banners/banner_image_01.jpeg" },
+    { value: "registration", label: "Registrations Now Open", image: "/email/akara-registration-banner.jpg" },
+    { value: "none", label: "No banner", image: null },
+]
 
 const personLabel = (p: AuctionEmailRecipient) => p.name || p.username || p.email
 
@@ -388,6 +399,37 @@ function AuctionComposer({
                 </p>
 
                 <div className="mt-4 space-y-3">
+                    <div>
+                        <span className="mb-1 block text-[12px] font-medium text-slate-900">Banner</span>
+                        <div className="grid grid-cols-2 gap-2 md:grid-cols-4" role="radiogroup" aria-label="Banner">
+                            {AUCTION_EMAIL_BANNERS.map((b) => (
+                                <button
+                                    key={b.value}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={draft.banner === b.value}
+                                    onClick={() => onDraftChange({ ...draft, banner: b.value })}
+                                    className={cn(
+                                        "overflow-hidden rounded-lg border bg-white text-left transition-colors",
+                                        draft.banner === b.value ? "border-[#7B2D52] ring-2 ring-[#7B2D52]/30" : "border-slate-200 hover:border-slate-300"
+                                    )}
+                                >
+                                    {b.image ? (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img src={b.image} alt="" className="aspect-[16/9] w-full object-cover" />
+                                    ) : (
+                                        <div className="flex aspect-[16/9] w-full items-center justify-center bg-[#F6F6F7] text-[11px] text-[#8A8D94]">
+                                            Logo only
+                                        </div>
+                                    )}
+                                    <span className="flex items-center gap-1 px-2 py-1.5 text-[12px] text-slate-900">
+                                        {draft.banner === b.value && <CheckIcon className="size-3.5 text-[#7B2D52]" />}
+                                        {b.label}
+                                    </span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
                     <Field label="Subject" count={draft.subject.length} max={SUBJECT_MAX}>
                         <Input
                             value={draft.subject}
