@@ -1,65 +1,26 @@
 import prisma from "../libs/prisma.js";
 import { logActivity, SYSTEM_ACTOR } from "../libs/activityLog.js";
-import { announceLotLive, closeAuctionLots, startOpeningLot } from "../services/liveAuction.services.js";
+import { closeAuctionLots } from "../services/liveAuction.services.js";
 import { flushPendingAuctions, PROXY_CUTOFF_MS, syncAuctionBidding, syncDirtyLots } from "../services/bidding.services.js";
 import { notifyLotWinner } from "../services/auctionMail.services.js";
-import { enforceLiveAccess } from "../services/liveAccess.services.js";
 
 /**
  * Every tick:
  *   - ends LIVE / PAUSED auctions once their end time passes, closing their lots (see closeAuctionLots)
  *     and saving their bids from Redis to the database (see syncAuctionBidding)
- *   - puts SCHEDULED / PREVIEW auctions live once their start time passes, and starts
- *     the opening lot (see startOpeningLot)
  *   - switches proxy bidding off for auctions starting within 8 hours
  *   - copies live lots' current bids to the database, and retries any bid saves that failed
- * Scheduled auctions already past their end time are left as they are — staff decide
- * what to do with a sale that never ran.
+ * Auctions never go live on their own: a super admin starts each one from the dashboard
+ * status control (changeAuctionStatusService), which opens the first lot. Until then the
+ * storefront shows "Starting soon" once the start time has passed.
  */
 
 const TICK_MS = 30_000;
-const STARTABLE_AUCTION_STATUSES = ["SCHEDULED", "PREVIEW"];
 const ENDABLE_AUCTION_STATUSES = ["LIVE", "PAUSED"];
 
 const lockAuction = (tx, auctionId) =>
     // Lock the row so a manual status change, a lot start/stop (or another server) can't race us
     tx.$queryRaw`SELECT id FROM auctions WHERE id = ${auctionId} FOR UPDATE`;
-
-const goLive = (auctionId, now) =>
-    prisma.$transaction(
-        async (tx) => {
-            await lockAuction(tx, auctionId);
-
-            const auction = await tx.auction.findUnique({
-                where: { id: auctionId },
-                select: { title: true, status: true, startTime: true, endTime: true, deletedAt: true },
-            });
-            if (
-                !auction ||
-                auction.deletedAt ||
-                !STARTABLE_AUCTION_STATUSES.includes(auction.status) ||
-                auction.startTime > now ||
-                auction.endTime <= now
-            ) {
-                return null;
-            }
-
-            await tx.auction.update({ where: { id: auctionId }, data: { status: "LIVE" } });
-            await tx.auctionStatusHistory.create({
-                data: {
-                    auctionId,
-                    fromStatus: auction.status,
-                    toStatus: "LIVE",
-                    changedBy: null,
-                    reason: "Started automatically at the scheduled start time",
-                },
-            });
-
-            const lot = await startOpeningLot(tx, auctionId, now);
-            return { title: auction.title, lot };
-        },
-        { maxWait: 10_000, timeout: 20_000 }
-    );
 
 const endSale = (auctionId, now) =>
     prisma.$transaction(
@@ -156,21 +117,6 @@ const endDueAuctions = () =>
             (unoffered ? ` — ${unoffered} unoffered lot(s) marked UNSOLD` : "")
     );
 
-const startDueAuctions = () =>
-    runDue(
-        "start",
-        "AUCTION_AUTO_START",
-        (now) => ({ status: { in: STARTABLE_AUCTION_STATUSES }, startTime: { lte: now }, endTime: { gt: now } }),
-        goLive,
-        ({ title, lot }) => `"${title}" is now LIVE` + (lot ? ` — opened lot #${lot.itemNumber}` : " — no lot to open"),
-        (({ lot }, uuid) => {
-            // "Lot 01 is live" popup on every storefront tab
-            if (lot) announceLotLive(lot.uuid);
-            // a restricted sale (Settings → Live Access) closes to tabs not on its list
-            enforceLiveAccess(uuid);
-        })
-    );
-
 // Proxy bids close 8h before an auction starts: switch them off once that window opens.
 // Proxies already left stay and still bid when their lot opens.
 const PROXY_SWITCHABLE_STATUSES = ["DRAFT", "SCHEDULED", "PREVIEW", "LIVE", "PAUSED"];
@@ -212,9 +158,7 @@ const tick = async () => {
     if (running) return; // previous tick still going
     running = true;
     try {
-        // End first, so a sale finishing as the next one opens is cleared off the floor
         await endDueAuctions();
-        await startDueAuctions();
         await closeDueProxyBidding();
         await syncDirtyLots();
         await flushPendingAuctions();
