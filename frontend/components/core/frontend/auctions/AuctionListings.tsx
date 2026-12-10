@@ -45,17 +45,17 @@ type AuctionListingsProps = {
     onRegistered: (auctionUuid: string, paddleNumber: string) => void;
 };
 
-// "?tab=past" (menu / footer links) opens the past sales; anything else the upcoming / live ones
-const tabFromUrl = (value: string | null): PublicAuctionTab => (value === "past" ? "past" : "upcoming");
+// "?tab=upcoming" (menu / footer links) opens the upcoming / live sales; anything else (the default) the past ones
+const tabFromUrl = (value: string | null): PublicAuctionTab => (value === "upcoming" ? "upcoming" : "past");
 
 export function AuctionListings({ paddles, eligibility, onRegistered }: AuctionListingsProps) {
     const searchParams = useSearchParams();
     const urlTab = tabFromUrl(searchParams.get("tab"));
     const [chosenTab, setTab] = useState<PublicAuctionTab>(urlTab);
 
-    // the Past tab only exists once a sale has closed; until then ?tab=past falls back to upcoming
+    // the Past tab only exists once a sale has closed; until then the default (past) falls back to upcoming
     const hasPast = useHasPastAuctions();
-    const tab: PublicAuctionTab = chosenTab === "upcoming" && hasPast === false ? "past" : chosenTab;
+    const tab: PublicAuctionTab = chosenTab === "past" && hasPast === false ? "upcoming" : chosenTab;
     const visibleTabs = (Object.keys(tabLabels) as PublicAuctionTab[]).filter((key) => key !== "past" || hasPast || tab === "past");
 
     // follow the URL when a menu link changes ?tab= while this page is already open
@@ -69,7 +69,7 @@ export function AuctionListings({ paddles, eligibility, onRegistered }: AuctionL
     const changeTab = (value: PublicAuctionTab) => {
         setTab(value);
         const params = new URLSearchParams(searchParams.toString());
-        if (value === "upcoming") params.delete("tab");
+        if (value === "past") params.delete("tab");
         else params.set("tab", value);
         const query = params.toString();
         window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
