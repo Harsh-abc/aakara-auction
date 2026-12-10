@@ -7,8 +7,7 @@ import { cn } from "@/lib/utils";
 
 import { BODY, BUTTON, BUTTON_INLINE, BUTTON_SOLID } from "../storefront";
 import { AuctionCountdown } from "./AuctionCountdown";
-import { ComingSoonRegister } from "./ComingSoonRegister";
-import { auctionHref, countdownFor, isLive, STARTING_SOON } from "./auctionDisplay";
+import { auctionHref, countdownFor, isLive } from "./auctionDisplay";
 import { HomeBannerHero } from "./HomeBannerSlides";
 import { StatusBadge } from "./StatusBadge";
 
@@ -20,9 +19,6 @@ const COVER_FRAME = "relative w-full overflow-hidden bg-[#ebebeb] sm:aspect-8/3"
 const COVER_IMG = "block h-auto w-full sm:absolute sm:inset-0 sm:h-full sm:object-cover";
 const BODY_ROW = "flex flex-col gap-6 p-6 md:flex-row md:items-end md:justify-between md:gap-10";
 const TITLE = "mt-4 text-[36px] leading-none font-medium tracking-tight text-[#0d0d0d] sm:text-[48px]";
-
-// the coming-soon card counts down to the inaugural sale — 08 December 2026, Mumbai (IST)
-const COMING_SOON_START = "2026-12-08T19:30:00+05:30";
 
 export function FeaturedAuctionSkeleton() {
     return (
@@ -55,16 +51,18 @@ export function FeaturedAuction({ auction, banners = [] }: { auction: PublicAuct
                         <HomeBannerHero banners={banners} priority />
                         <div className={BODY_ROW}>
                             <div className="min-w-0 max-w-lg">
-                                <StatusBadge label="Coming soon" tone="upcoming" />
+                                <StatusBadge label="Auction ended" tone="closed" />
                                 <h1 className={TITLE}>The Fine Art Sale</h1>
                                 <p className={cn(BODY, "mt-4")}>
-                                    AKARA presents its inaugural Fine Art Sale, bringing together a carefully curated selection of Modern Indian Art. Rooted in our longstanding engagement with Indian modernism, the sale reflects our commitment to presenting works of artistic significance and enduring value.
+                                    AKARA presented its inaugural Fine Art Sale, bringing together a carefully curated selection of Modern Indian Art. Rooted in our longstanding engagement with Indian modernism, the sale reflects our commitment to presenting works of artistic significance and enduring value.
                                 </p>
                             </div>
 
                             <div className="flex shrink-0 flex-col items-start gap-3 md:items-end">
-                                <AuctionCountdown label="Live in" target={COMING_SOON_START} doneText={STARTING_SOON} />
-                                <ComingSoonRegister />
+                                <p className="text-sm text-[#0d0d0d] md:text-right">Thank you to everyone who took part</p>
+                                <span aria-disabled="true" className={cn(BUTTON, BUTTON_SOLID, BUTTON_INLINE, "cursor-default")}>
+                                    This auction has ended
+                                </span>
                             </div>
                         </div>
                     </div>
