@@ -51,7 +51,7 @@ export function FeaturedAuction({ auction, banners = [] }: { auction: PublicAuct
                         <HomeBannerHero banners={banners} priority />
                         <div className={BODY_ROW}>
                             <div className="min-w-0 max-w-lg">
-                                <StatusBadge label="Auction ended" tone="closed" />
+                                <StatusBadge label="Auction closed" tone="closed" />
                                 <h1 className={TITLE}>The Fine Art Sale</h1>
                                 <p className={cn(BODY, "mt-4")}>
                                     AKARA presented its inaugural Fine Art Sale, bringing together a carefully curated selection of Modern Indian Art. Rooted in our longstanding engagement with Indian modernism, the sale reflects our commitment to presenting works of artistic significance and enduring value.
@@ -61,7 +61,7 @@ export function FeaturedAuction({ auction, banners = [] }: { auction: PublicAuct
                             <div className="flex shrink-0 flex-col items-start gap-3 md:items-end">
                                 <p className="text-sm text-[#0d0d0d] md:text-right">Thank you to everyone who took part</p>
                                 <span aria-disabled="true" className={cn(BUTTON, BUTTON_SOLID, BUTTON_INLINE, "cursor-default")}>
-                                    This auction has ended
+                                    This auction is now closed
                                 </span>
                             </div>
                         </div>

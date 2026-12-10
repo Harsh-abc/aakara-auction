@@ -55,7 +55,7 @@ export function AuctionListings({ paddles, eligibility, onRegistered }: AuctionL
 
     // the Past tab only exists once a sale has closed; until then ?tab=past falls back to upcoming
     const hasPast = useHasPastAuctions();
-    const tab: PublicAuctionTab = chosenTab === "past" && hasPast === false ? "upcoming" : chosenTab;
+    const tab: PublicAuctionTab = chosenTab === "upcoming" && hasPast === false ? "past" : chosenTab;
     const visibleTabs = (Object.keys(tabLabels) as PublicAuctionTab[]).filter((key) => key !== "past" || hasPast || tab === "past");
 
     // follow the URL when a menu link changes ?tab= while this page is already open
