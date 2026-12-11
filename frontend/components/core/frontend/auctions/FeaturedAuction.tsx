@@ -59,10 +59,9 @@ export function FeaturedAuction({ auction, banners = [] }: { auction: PublicAuct
                             </div>
 
                             <div className="flex shrink-0 flex-col items-start gap-3 md:items-end">
-                                <p className="text-sm text-[#0d0d0d] md:text-right">Thank you to everyone who took part</p>
-                                <span aria-disabled="true" className={cn(BUTTON, BUTTON_SOLID, BUTTON_INLINE, "cursor-default")}>
-                                    This auction is now closed
-                                </span>
+                                <Link href="/registration?redirect=%2F&tab=signup" className={cn(BUTTON, BUTTON_SOLID, BUTTON_INLINE)}>
+                                    Register with AKARA Art
+                                </Link>
                             </div>
                         </div>
                     </div>
