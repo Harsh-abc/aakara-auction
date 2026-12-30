@@ -58,7 +58,7 @@ function LotText({ lot }: { lot: PublicLot }) {
             <div className="mt-4 flex flex-col gap-1 border-t border-[#cecece] pt-3.25">
                 {estimate && <p className="text-[14px] leading-5 font-medium text-[#0d0d0d]">Estimate · {estimate}</p>}
                 {showBidLine && <p className="text-[14px] leading-5 font-medium text-[#0d0d0d]">{bidLine}</p>}
-                {lotSoldPrice(lot) && <p className="text-[11px] leading-4 text-[#717171] italic">*Hammer price excluding buyer&apos;s premium</p>}
+                {lotSoldPrice(lot) && <p className="text-[11px] leading-4 text-[#717171] italic">*Hammer Price excluding buyer&apos;s premium</p>}
             </div>
         </>
     );

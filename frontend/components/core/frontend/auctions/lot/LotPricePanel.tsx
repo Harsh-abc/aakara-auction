@@ -56,7 +56,7 @@ export function LotPricePanel({
                 : count > 0
                   ? formatMoney(lot.currentBid, lot.currency)
                   : "—",
-            note: winner ? "*Hammer price excluding buyer's premium" : undefined,
+            note: winner ? "*Hammer Price excluding buyer's premium" : undefined,
         },
     ].filter((row): row is { term: string; value: string; note?: string } => !!row.value)
 
