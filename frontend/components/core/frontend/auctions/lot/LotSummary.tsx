@@ -14,8 +14,9 @@ const SMALL_CAPS = "text-[11px] leading-[13.2px] tracking-[0.16em] uppercase"
 
 // "Current bid · 2 bids" / "Starting bid" / "Hammer price"
 function bidHeading(lot: PublicLotDetail, count: number) {
+    if (lot.status === "SOLD") return "Hammer price"
     if (count === 0) return "Starting bid"
-    return `${lot.status === "SOLD" ? "Hammer price" : "Current bid"} · ${bidCountLabel(count)}`
+    return `Current bid · ${bidCountLabel(count)}`
 }
 
 type LotSummaryProps = {
@@ -32,7 +33,8 @@ type LotSummaryProps = {
 // artist, title, catalogue facts and the bid buttons, beside the lot image
 export function LotSummary({ auctionUuid, lot, onBid, bidRefreshKey, proxyEnabled, className }: LotSummaryProps) {
     const count = Number(lot.bidCount) || 0
-    const amount = formatMoney(count > 0 ? lot.currentBid : lot.startingPrice, lot.currency) ?? "—"
+    const price = lot.status === "SOLD" ? (lot.winner?.hammerPrice ?? lot.currentBid) : count > 0 ? lot.currentBid : lot.startingPrice
+    const amount = formatMoney(price, lot.currency) ?? "—"
     const leader = count > 0 ? (lot.leadingPaddle ? `Paddle ${lot.leadingPaddle}` : "Another bidder") : null
 
     const size = lotSizeParts(lot.dimension)

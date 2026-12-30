@@ -43,20 +43,20 @@ export function LotPricePanel({
 }) {
     const count = Number(lot.bidCount) || 0
     const countdown = lotCountdown(lot)
-    // a sold lot shows its price including the buyer's premium
+    // a sold lot shows its hammer price, without the buyer's premium
     const winner = lot.status === "SOLD" ? lot.winner : null
 
     const rows = [
         { term: "Estimate", value: lotEstimate(lot) },
         { term: "Starting bid", value: formatMoney(lot.startingPrice, lot.currency) },
         {
-            term: `${lot.status === "SOLD" ? "Hammer price" : "Current bid"} · ${bidCountLabel(count)}`,
+            term: lot.status === "SOLD" ? "Hammer price" : `Current bid · ${bidCountLabel(count)}`,
             value: winner
-                ? `${formatMoney(winner.totalPrice, lot.currency)}*`
+                ? `${formatMoney(winner.hammerPrice, lot.currency)}*`
                 : count > 0
                   ? formatMoney(lot.currentBid, lot.currency)
                   : "—",
-            note: winner ? "*Price including buyer's premium" : undefined,
+            note: winner ? "*Price excluding buyer's premium" : undefined,
         },
     ].filter((row): row is { term: string; value: string; note?: string } => !!row.value)
 

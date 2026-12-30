@@ -67,8 +67,9 @@ export function lotEstimate(lot: PublicLot) {
 
 const bids = (count: number) => `${count} ${count === 1 ? "bid" : "bids"}`
 
-// a sold lot's price including the buyer's premium (null until it's sold)
-export const lotSoldPrice = (lot: PublicLot) => (lot.status === "SOLD" ? formatMoney(lot.soldPrice ?? null, lot.currency) : null)
+// a sold lot's hammer price, without the buyer's premium (null until it's sold). soldPrice includes the
+// premium, so it only tells us the sale is on record — the closing bid is the hammer price
+export const lotSoldPrice = (lot: PublicLot) => (lot.status === "SOLD" && lot.soldPrice ? formatMoney(lot.currentBid, lot.currency) : null)
 
 // the bid line under the estimate — a sold price carries a "*" for the premium note
 export function lotBidLine(lot: PublicLot) {
@@ -77,7 +78,7 @@ export function lotBidLine(lot: PublicLot) {
     const sold = lotSoldPrice(lot)
 
     if (sold) return `Sold for ${sold}*`
-    if (lot.status === "SOLD" && current) return `Sold for ${current}`
+    if (lot.status === "SOLD") return current ? `Sold for ${current}` : "Sold"
     if (lot.status === "WITHDRAWN") return "Withdrawn from sale"
     if ((lot.status === "UNSOLD" || lot.status === "PASSED") && count === 0) return "Unsold"
     if (count > 0 && current) return `Current bid ${current} · ${bids(count)}`
